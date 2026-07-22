@@ -1,0 +1,37 @@
+{
+  "name": "Membership",
+  "type": "object",
+  "properties": {
+    "tier": {
+      "type": "string",
+      "enum": [
+        "initiate",
+        "devotee",
+        "acolyte",
+        "inner_circle"
+      ],
+      "default": "initiate"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "expired",
+        "pending",
+        "none"
+      ],
+      "default": "none"
+    },
+    "renewal_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "start_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "benefits": {
+      "type": "string"
+    }
+  }
+}

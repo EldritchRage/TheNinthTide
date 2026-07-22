@@ -1,0 +1,15 @@
+{
+  "name": "CurrentTattooImage",
+  "type": "object",
+  "properties": {
+    "image_url": {
+      "type": "string"
+    },
+    "caption": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "image_url"
+  ]
+}

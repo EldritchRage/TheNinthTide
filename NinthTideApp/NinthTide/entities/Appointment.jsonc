@@ -1,0 +1,54 @@
+{
+  "name": "Appointment",
+  "type": "object",
+  "properties": {
+    "date": {
+      "type": "string",
+      "format": "date"
+    },
+    "time": {
+      "type": "string"
+    },
+    "estimated_hours": {
+      "type": "number"
+    },
+    "description": {
+      "type": "string"
+    },
+    "audience": {
+      "type": "string",
+      "enum": [
+        "everyone",
+        "members_only",
+        "existing_clients"
+      ],
+      "default": "everyone"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "available",
+        "requested",
+        "approved",
+        "declined",
+        "completed",
+        "cancelled"
+      ],
+      "default": "available"
+    },
+    "client_notes": {
+      "type": "string"
+    },
+    "artist_notes": {
+      "type": "string"
+    },
+    "requested_by_name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "date",
+    "time",
+    "estimated_hours"
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "name": "Notification",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "appointment",
+        "announcement",
+        "membership"
+      ],
+      "default": "announcement"
+    },
+    "audience": {
+      "type": "string",
+      "enum": [
+        "everyone",
+        "members_only",
+        "existing_clients"
+      ],
+      "default": "everyone"
+    },
+    "read": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "title",
+    "body"
+  ]
+}
