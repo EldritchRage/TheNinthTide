@@ -1,0 +1,276 @@
+import React, { useState, useEffect } from "react";
+import { base44 } from "@/api/base44Client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { User, Share2, HeartPulse, Phone, Palette, Loader2, Save, Pencil } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
+
+const shirtSizes = ["XS", "S", "M", "L", "XL", "2XL", "3XL"];
+
+function Section({ icon: Icon, title, children }) {
+    return (
+        <div className="bg-card border border-border rounded-xl p-6">
+            <div className="flex items-center gap-2 mb-5">
+                <Icon className="w-4 h-4 text-accent" />
+                <h3 className="font-heading text-lg">{title}</h3>
+            </div>
+            {children}
+        </div>
+    );
+}
+
+function DisplayField({ label, value }) {
+    return (
+        <div>
+            <p className="text-xs uppercase tracking-wider text-muted-foreground mb-1">{label}</p>
+            <p className="text-sm text-foreground">{value || <span className="text-muted-foreground/40">Not provided</span>}</p>
+        </div>
+    );
+}
+
+function EditField({ label, value, onChange, type = "text", textarea = false }) {
+    return (
+        <div className="space-y-1.5">
+            <Label className="text-xs uppercase tracking-wider text-muted-foreground">{label}</Label>
+            {textarea ? (
+                <Textarea value={value || ""} onChange={(e) => onChange(e.target.value)} className="min-h-[60px]" />
+            ) : (
+                <Input type={type} value={value || ""} onChange={(e) => onChange(e.target.value)} className="h-10" />
+            )}
+        </div>
+    );
+}
+
+export default function Profile() {
+    const [loading, setLoading] = useState(true);
+    const [editing, setEditing] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [profile, setProfile] = useState(null);
+    const [formData, setFormData] = useState({});
+
+    useEffect(() => {
+        const fetchProfile = async () => {
+            try {
+                const profiles = await base44.entities.ClientProfile.filter({});
+                if (profiles?.[0]) {
+                    setProfile(profiles[0]);
+                    setFormData(profiles[0]);
+                }
+            } catch (err) {
+                // silent
+            } finally {
+                setLoading(false);
+            }
+        };
+        fetchProfile();
+    }, []);
+
+    const update = (field, value) => setFormData((prev) => ({ ...prev, [field]: value }));
+
+    const handleSave = async () => {
+        setSaving(true);
+        try {
+            await base44.entities.ClientProfile.update(profile.id, formData);
+            setProfile(formData);
+            setEditing(false);
+        } catch (err) {
+            // silent
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleCancel = () => {
+        setFormData(profile);
+        setEditing(false);
+    };
+
+    if (loading) {
+        return (
+            <div className="flex items-center justify-center h-full min-h-[400px]">
+                <div className="w-8 h-8 border-2 border-accent/20 border-t-accent rounded-full animate-spin" />
+            </div>
+        );
+    }
+
+    if (!profile) {
+        return (
+            <div className="p-6 md:p-10 max-w-4xl mx-auto">
+                <PageHeader title="Profile" />
+                <p className="text-muted-foreground">Please complete your onboarding first.</p>
+            </div>
+        );
+    }
+
+    const d = editing ? formData : profile;
+
+    return (
+        <div className="p-6 md:p-10 max-w-4xl mx-auto">
+            <PageHeader
+                accent="Account"
+                title="My Profile"
+                subtitle="Your personal information, kept secure and editable at any time."
+            >
+                {!editing ? (
+                    <Button onClick={() => setEditing(true)} variant="outline" className="gap-2">
+                        <Pencil className="w-4 h-4" /> Edit Profile
+                    </Button>
+                ) : (
+                    <div className="flex gap-2">
+                        <Button onClick={handleCancel} variant="ghost">Cancel</Button>
+                        <Button onClick={handleSave} disabled={saving} className="gap-2">
+                            {saving ? (
+                                <>
+                                    <Loader2 className="w-4 h-4 animate-spin" /> Saving...
+                                </>
+                            ) : (
+                                <>
+                                    <Save className="w-4 h-4" /> Save Changes
+                                </>
+                            )}
+                        </Button>
+                    </div>
+                )}
+            </PageHeader>
+
+            <div className="space-y-5">
+                <Section icon={User} title="Personal Information">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {editing ? (
+                            <>
+                                <EditField label="First Name" value={d.first_name} onChange={(v) => update("first_name", v)} />
+                                <EditField label="Last Name" value={d.last_name} onChange={(v) => update("last_name", v)} />
+                                <EditField label="Birthday" value={d.birthday} onChange={(v) => update("birthday", v)} type="date" />
+                                <EditField label="Phone Number" value={d.phone_number} onChange={(v) => update("phone_number", v)} type="tel" />
+                                <div className="md:col-span-2">
+                                    <EditField label="Email Address" value={d.email} onChange={(v) => update("email", v)} type="email" />
+                                </div>
+                                <div className="md:col-span-2">
+                                    <EditField label="Home Address" value={d.home_address} onChange={(v) => update("home_address", v)} textarea />
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                <DisplayField label="First Name" value={d.first_name} />
+                                <DisplayField label="Last Name" value={d.last_name} />
+                                <DisplayField label="Birthday" value={d.birthday ? new Date(d.birthday).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : ""} />
+                                <DisplayField label="Phone Number" value={d.phone_number} />
+                                <DisplayField label="Email Address" value={d.email} />
+                                <div className="md:col-span-2">
+                                    <DisplayField label="Home Address" value={d.home_address} />
+                                </div>
+                            </>
+                        )}
+                    </div>
+                </Section>
+
+                <Section icon={Share2} title="Social Media">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        {editing ? (
+                            <>
+                                <EditField label="Instagram" value={d.instagram} onChange={(v) => update("instagram", v)} />
+                                <EditField label="Facebook" value={d.facebook} onChange={(v) => update("facebook", v)} />
+                                <EditField label="TikTok" value={d.tiktok} onChange={(v) => update("tiktok", v)} />
+                            </>
+                        ) : (
+                            <>
+                                <DisplayField label="Instagram" value={d.instagram} />
+                                <DisplayField label="Facebook" value={d.facebook} />
+                                <DisplayField label="TikTok" value={d.tiktok} />
+                            </>
+                        )}
+                    </div>
+                </Section>
+
+                <Section icon={HeartPulse} title="Medical Information">
+                    <div className="space-y-4">
+                        {editing ? (
+                            <>
+                                <EditField label="Allergies" value={d.allergies} onChange={(v) => update("allergies", v)} textarea />
+                                <EditField label="Skin Conditions" value={d.skin_conditions} onChange={(v) => update("skin_conditions", v)} textarea />
+                                <EditField label="Blood Conditions" value={d.blood_conditions} onChange={(v) => update("blood_conditions", v)} />
+                                <EditField label="Current Medications" value={d.current_medications} onChange={(v) => update("current_medications", v)} textarea />
+                            </>
+                        ) : (
+                            <>
+                                <DisplayField label="Allergies" value={d.allergies} />
+                                <DisplayField label="Skin Conditions" value={d.skin_conditions} />
+                                <DisplayField label="Blood Conditions" value={d.blood_conditions} />
+                                <DisplayField label="Current Medications" value={d.current_medications} />
+                            </>
+                        )}
+                    </div>
+                </Section>
+
+                <Section icon={Phone} title="Emergency Contact">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {editing ? (
+                            <>
+                                <EditField label="Emergency Contact Name" value={d.emergency_contact_name} onChange={(v) => update("emergency_contact_name", v)} />
+                                <EditField label="Emergency Contact Phone" value={d.emergency_contact_phone} onChange={(v) => update("emergency_contact_phone", v)} type="tel" />
+                            </>
+                        ) : (
+                            <>
+                                <DisplayField label="Emergency Contact Name" value={d.emergency_contact_name} />
+                                <DisplayField label="Emergency Contact Phone" value={d.emergency_contact_phone} />
+                            </>
+                        )}
+                    </div>
+                </Section>
+
+                <Section icon={Palette} title="Tattoo Preferences & Merch">
+                    <div className="space-y-5">
+                        <div>
+                            <p className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Preferred Aftercare</p>
+                            {editing ? (
+                                <div className="grid grid-cols-2 gap-3">
+                                    {[
+                                        { value: "second_skin", label: "Second Skin", desc: "Protective film barrier" },
+                                        { value: "ointment", label: "Ointment", desc: "Traditional healing balm" },
+                                    ].map((opt) => (
+                                        <button
+                                            key={opt.value}
+                                            type="button"
+                                            onClick={() => update("preferred_aftercare", opt.value)}
+                                            className={`p-4 rounded-lg border text-left transition-all ${d.preferred_aftercare === opt.value ? "border-primary bg-primary/5" : "border-border hover:border-muted-foreground/30"}`}
+                                        >
+                                            <div className="font-heading text-base">{opt.label}</div>
+                                            <p className="text-xs text-muted-foreground mt-0.5">{opt.desc}</p>
+                                        </button>
+                                    ))}
+                                </div>
+                            ) : (
+                                <span className="px-3 py-1.5 rounded-full bg-primary/10 text-primary text-sm font-medium">
+                                    {d.preferred_aftercare === "second_skin" ? "Second Skin" : "Ointment"}
+                                </span>
+                            )}
+                        </div>
+                        <div>
+                            <p className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Shirt Size</p>
+                            {editing ? (
+                                <div className="flex flex-wrap gap-2">
+                                    {shirtSizes.map((size) => (
+                                        <button
+                                            key={size}
+                                            type="button"
+                                            onClick={() => update("shirt_size", size)}
+                                            className={`px-4 py-2 rounded-lg border text-sm font-medium transition-all ${d.shirt_size === size ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:border-muted-foreground/30"}`}
+                                        >
+                                            {size}
+                                        </button>
+                                    ))}
+                                </div>
+                            ) : (
+                                <span className="px-3 py-1.5 rounded-full bg-accent/10 text-accent text-sm font-medium">
+                                    {d.shirt_size || "Not set"}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                </Section>
+            </div>
+        </div>
+    );
+}

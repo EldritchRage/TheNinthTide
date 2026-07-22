@@ -1,0 +1,40 @@
+{
+  "name": "TradingCard",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "collection": {
+      "type": "string"
+    },
+    "image_url": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "rarity": {
+      "type": "string",
+      "enum": [
+        "common",
+        "rare",
+        "epic",
+        "legendary",
+        "mythic"
+      ],
+      "default": "rare"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "coming_soon",
+        "released"
+      ],
+      "default": "coming_soon"
+    },
+    "season": {
+      "type": "string"
+    }
+  }
+}

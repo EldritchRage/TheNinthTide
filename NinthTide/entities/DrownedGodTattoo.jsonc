@@ -1,0 +1,26 @@
+{
+  "name": "DrownedGodTattoo",
+  "type": "object",
+  "properties": {
+    "finished_image_url": {
+      "type": "string"
+    },
+    "healed_image_url": {
+      "type": "string"
+    },
+    "completion_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "client_name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "finished_image_url",
+    "completion_date"
+  ]
+}

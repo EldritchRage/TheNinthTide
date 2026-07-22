@@ -1,0 +1,69 @@
+{
+  "name": "ConsentForm",
+  "type": "object",
+  "properties": {
+    "acknowledged_risks": {
+      "type": "boolean",
+      "default": false
+    },
+    "acknowledged_infection": {
+      "type": "boolean",
+      "default": false
+    },
+    "acknowledged_allergic": {
+      "type": "boolean",
+      "default": false
+    },
+    "acknowledged_healing": {
+      "type": "boolean",
+      "default": false
+    },
+    "medical_disclosure": {
+      "type": "string"
+    },
+    "photography_consent": {
+      "type": "boolean",
+      "default": false
+    },
+    "age_verified": {
+      "type": "boolean",
+      "default": false
+    },
+    "liability_acknowledged": {
+      "type": "boolean",
+      "default": false
+    },
+    "client_signature": {
+      "type": "string"
+    },
+    "signature_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "artist_signature": {
+      "type": "string"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "client_phone": {
+      "type": "string"
+    },
+    "client_birthday": {
+      "type": "string",
+      "format": "date"
+    },
+    "client_address": {
+      "type": "string"
+    },
+    "allergies": {
+      "type": "string"
+    },
+    "medications": {
+      "type": "string"
+    }
+  }
+}
