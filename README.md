@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Base44 Project
 
 Use this repository to run and edit the app locally, then publish changes back through Base44.
@@ -75,3 +76,7 @@ Documentation: [https://docs.base44.com/Integrations/Using-GitHub](https://docs.
 Base44 CLI command reference: [https://docs.base44.com/developers/references/cli/commands/introduction](https://docs.base44.com/developers/references/cli/commands/introduction)
 
 Support: [https://app.base44.com/support](https://app.base44.com/support)
+=======
+# TheNinthTide
+An exclusive digital sanctuary for Drowned God Studio clients to manage appointments, track tattoo records, access memberships, and view professional consent forms in a premium, cinematic environment.
+>>>>>>> c82dfa7749579c6931e17836939524058db9a501
