@@ -6,7 +6,10 @@
       "https://localhost",
       "https://drowned-god-studio.sknight10510.chatgpt.site",
       "https://the-ninth-tide-app.web.app",
-      "https://the-ninth-tide-app.firebaseapp.com"
+      "https://the-ninth-tide-app.firebaseapp.com",
+      "https://theninthtide.com",
+      "https://www.theninthtide.com",
+      "https://theninthtide.pages.dev"
     ],
     "method": ["GET", "HEAD"],
     "responseHeader": ["Content-Type", "Content-Length", "Content-Disposition", "ETag", "Authorization", "X-Firebase-AppCheck", "X-Firebase-Storage-Version"],

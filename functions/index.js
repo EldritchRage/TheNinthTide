@@ -23,6 +23,9 @@ const ALLOWED_RETURN_HOSTS = new Set([
     "drowned-god-studio.sknight10510.chatgpt.site",
     "the-ninth-tide-app.web.app",
     "the-ninth-tide-app.firebaseapp.com",
+    "theninthtide.com",
+    "www.theninthtide.com",
+    // TODO: add exact <project>.pages.dev hostname once Cloudflare Pages project exists, then redeploy functions.
 ]);
 
 function stripeClient() {
