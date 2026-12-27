@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from "react";
-import { base44 } from "@/api/base44Client";
+import React, { useState, useEffect, useRef } from "react";
+import { dataService as base44 } from "@/services/dataService";
+import { isSettledPayment, paymentSummary } from "@/lib/payments";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -13,9 +14,14 @@ import {
     Crown,
     Globe,
     X,
+    CreditCard,
 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
+import ScheduleCalendar from "@/components/ScheduleCalendar";
 import EmptyState from "@/components/EmptyState";
+import { useAuth } from "@/lib/AuthContext";
+import { commerceService, redirectToCheckout } from "@/services/commerceService";
+import { useSearchParams } from "react-router-dom";
 
 const audienceIcons = {
     everyone: Globe,
@@ -33,26 +39,33 @@ const statusConfig = {
 };
 
 export default function Appointments() {
+    const { user } = useAuth();
+    const [searchParams] = useSearchParams();
+    const openingId = searchParams.get("opening");
+    const handledOpening = useRef("");
     const [loading, setLoading] = useState(true);
     const [available, setAvailable] = useState([]);
     const [myAppointments, setMyAppointments] = useState([]);
     const [profile, setProfile] = useState(null);
     const [requestModal, setRequestModal] = useState(null);
     const [requesting, setRequesting] = useState(false);
+    const [payingId, setPayingId] = useState("");
+    const [paymentError, setPaymentError] = useState("");
+    const [cancellingId, setCancellingId] = useState("");
 
     const fetchAppointments = async () => {
         setLoading(true);
         try {
             const [profiles, allAppts] = await Promise.all([
-                base44.entities.ClientProfile.filter({}),
-                base44.entities.Appointment.list("date", 50).catch(() => []),
+                base44.entities.ClientProfile.filter({ ownerId: user.uid }),
+                base44.entities.Appointment.list("date", 50),
             ]);
             if (profiles?.[0]) setProfile(profiles[0]);
             const appts = allAppts || [];
             setAvailable(appts.filter((a) => a.status === "available"));
-            setMyAppointments(appts.filter((a) => a.status !== "available" && a.status !== "cancelled"));
+            setMyAppointments(appts.filter((a) => a.ownerId === user.uid && a.status !== "available" && a.status !== "cancelled"));
         } catch (err) {
-            // silent
+            setPaymentError(err.message || "Unable to load appointments.");
         } finally {
             setLoading(false);
         }
@@ -60,14 +73,26 @@ export default function Appointments() {
 
     useEffect(() => {
         fetchAppointments();
-    }, []);
+    }, [user.uid]);
+
+    useEffect(() => {
+        if (!loading && openingId && handledOpening.current !== openingId) {
+            const opening = available.find((appointment) => appointment.id === openingId);
+            if (opening) {
+                handledOpening.current = openingId;
+                setRequestModal({ ...opening, notes: "" });
+            }
+        }
+    }, [available, loading, openingId]);
 
     const handleRequest = async () => {
         if (!requestModal) return;
         setRequesting(true);
+        setPaymentError("");
         try {
             const name = profile ? `${profile.first_name} ${profile.last_name}` : "Client";
             await base44.entities.Appointment.update(requestModal.id, {
+                ownerId: user.uid,
                 status: "requested",
                 requested_by_name: name,
                 client_notes: requestModal.notes || "",
@@ -75,9 +100,35 @@ export default function Appointments() {
             setRequestModal(null);
             fetchAppointments();
         } catch (err) {
-            // silent
+            setPaymentError(err.message || "This opening is no longer available to your account.");
         } finally {
             setRequesting(false);
+        }
+    };
+
+    const handlePayment = async (appointmentId) => {
+        setPayingId(appointmentId);
+        setPaymentError("");
+        try {
+            redirectToCheckout(await commerceService.createServiceCheckout(appointmentId));
+        } catch (error) {
+            setPaymentError(error.message || "Unable to start service payment.");
+            setPayingId("");
+        }
+    };
+
+    const handleCancel = async (appointment) => {
+        const paidNotice = appointment.paymentStatus === "paid" ? " Your payment will not be refunded automatically; contact the studio about the refund." : "";
+        if (!window.confirm(`Cancel this appointment request?${paidNotice}`)) return;
+        setCancellingId(appointment.id);
+        setPaymentError("");
+        try {
+            await base44.entities.Appointment.update(appointment.id, { status: "cancelled" });
+            await fetchAppointments();
+        } catch (error) {
+            setPaymentError(error.message || "Unable to cancel the appointment.");
+        } finally {
+            setCancellingId("");
         }
     };
 
@@ -97,6 +148,7 @@ export default function Appointments() {
                 subtitle="Browse available studio openings and track your upcoming sessions."
             />
 
+            <ScheduleCalendar />
             <div className="mb-10">
                 <h2 className="font-heading text-xl mb-4 flex items-center gap-2">
                     <Clock className="w-5 h-5 text-accent" />
@@ -151,6 +203,7 @@ export default function Appointments() {
                     <Calendar className="w-5 h-5 text-primary" />
                     My Appointments
                 </h2>
+                {paymentError && <p className="mb-3 text-sm text-destructive">{paymentError}</p>}
                 {myAppointments.length > 0 ? (
                     <div className="space-y-3">
                         {myAppointments.map((apt) => {
@@ -183,10 +236,26 @@ export default function Appointments() {
                                             )}
                                         </div>
                                     </div>
-                                    <span className={`px-3 py-1 rounded-full text-xs font-medium flex items-center gap-1.5 ${config.class}`}>
-                                        <StatusIcon className="w-3 h-3" />
-                                        {config.label}
-                                    </span>
+                                    <div className="flex flex-col items-end gap-2">
+                                        <span className={`px-3 py-1 rounded-full text-xs font-medium flex items-center gap-1.5 ${config.class}`}>
+                                            <StatusIcon className="w-3 h-3" />
+                                            {config.label}
+                                        </span>
+                                        {isSettledPayment(apt) ? (
+                                            <span className="text-xs font-medium text-green-500">{paymentSummary(apt)}</span>
+                                        ) : Number(apt.serviceAmountCents) > 0 && ["approved", "completed"].includes(apt.status) ? (
+                                            <Button size="sm" onClick={() => handlePayment(apt.id)} disabled={payingId === apt.id} className="gap-2">
+                                                {payingId === apt.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <CreditCard className="w-4 h-4" />}
+                                                Pay ${(Number(apt.serviceAmountCents) / 100).toFixed(2)}
+                                            </Button>
+                                        ) : null}
+                                        {["requested", "approved"].includes(apt.status) && (
+                                            <Button size="sm" variant="outline" onClick={() => handleCancel(apt)} disabled={cancellingId === apt.id} className="gap-2 text-destructive hover:text-destructive">
+                                                {cancellingId === apt.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <XCircle className="w-4 h-4" />}
+                                                Cancel
+                                            </Button>
+                                        )}
+                                    </div>
                                 </div>
                             );
                         })}

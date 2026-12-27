@@ -1,0 +1,264 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function authenticated() { return request.auth != null; }
+    function signedIn() {
+      let account = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return authenticated() && account.get('banType', 'none') != 'permanent' &&
+        !(account.get('banType', 'none') == 'temporary' &&
+          account.get('bannedUntil', null) is timestamp && account.bannedUntil > request.time);
+    }
+    function owns(data) { return signedIn() && data.ownerId == request.auth.uid; }
+    function role() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
+    function staff() { return signedIn() && role() in ['admin', 'artist']; }
+    function admin() { return signedIn() && role() == 'admin'; }
+    function activeMember() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/memberships/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/memberships/$(request.auth.uid)).data.status == 'active';
+    }
+    function partyAccess() { return staff() || activeMember(); }
+    function audienceAccess(data) {
+      return signedIn() && (
+        data.audience == 'everyone' ||
+        (data.audience == 'members_only' && activeMember()) ||
+        (data.audience == 'existing_clients' &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('existingClient', false) == true)
+      );
+    }
+    function ownerUnchanged() { return request.resource.data.ownerId == resource.data.ownerId; }
+    function validClientMessage() {
+      return owns(request.resource.data) &&
+        request.resource.data.senderId == request.auth.uid &&
+        request.resource.data.direction == 'inbound' &&
+        request.resource.data.readByStudio == false &&
+        !request.resource.data.keys().hasAny(['designApprovalId']);
+    }
+    function validStaffMessage() {
+      return staff() &&
+        request.resource.data.senderId == request.auth.uid &&
+        request.resource.data.direction == 'outbound';
+    }
+
+    match /users/{userId} {
+      // Suspended clients can still read their own suspension notice.
+      allow read: if authenticated() && (request.auth.uid == userId || staff());
+      allow create: if authenticated() && request.auth.uid == userId && request.resource.data.role == 'client' &&
+        request.resource.data.keys().hasOnly(['role', 'email', 'displayName', 'createdAt', 'updatedAt']);
+      allow update: if admin() || (
+        signedIn() && request.auth.uid == userId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+      ) || (
+        staff() && request.resource.data.existingClient is bool &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['existingClient', 'updatedAt'])
+      );
+      allow delete: if admin();
+    }
+
+    match /clientProfiles/{id} {
+      allow read: if staff() || owns(resource.data);
+      allow create: if owns(request.resource.data);
+      allow update: if staff() || (owns(resource.data) && ownerUnchanged());
+      allow delete: if admin() || owns(resource.data);
+    }
+
+    match /appointments/{id} {
+      allow read: if staff() || owns(resource.data) || (resource.data.status == 'available' && audienceAccess(resource.data));
+      // Schedule creation, movement, and approval run through conflict-checking callables.
+      allow create: if false;
+      allow update: if (staff() &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['date', 'time', 'estimated_hours', 'timeZone', 'ownerId', 'audience']) &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']) || request.resource.data.status in ['declined', 'cancelled', 'completed'])) ||
+        (resource.data.status == 'available' && audienceAccess(resource.data) &&
+          request.resource.data.ownerId == request.auth.uid && request.resource.data.status == 'requested' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerId', 'status', 'requested_by_name', 'client_notes', 'updatedAt'])) ||
+        (owns(resource.data) && ownerUnchanged() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'client_notes', 'updatedAt']) &&
+          (
+            (resource.data.status == 'requested' && request.resource.data.status in ['requested', 'cancelled']) ||
+            (resource.data.status == 'approved' && request.resource.data.status == 'cancelled')
+          )
+        );
+      allow delete: if admin();
+    }
+
+    match /{collectionName}/{id} {
+      allow read: if collectionName in ['products', 'galleries', 'tradingCards'] && signedIn();
+      allow write: if collectionName in ['products', 'galleries', 'tradingCards'] && staff();
+    }
+
+    match /studioAlerts/{id} {
+      allow read: if admin();
+      allow update: if admin() && request.resource.data.readBy is list &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']);
+      allow create, delete: if false;
+    }
+
+    match /studioLeads/{id} {
+      allow read: if admin();
+      allow write: if false;
+    }
+    match /studioWorkflow/{id} {
+      allow read: if admin();
+      allow write: if false;
+    }
+    match /designApprovals/{id} {
+      allow read: if staff() || (signedIn() && resource.data.clientId == request.auth.uid);
+      allow write: if false;
+    }
+    match /supplyOffers/{id} {
+      allow read, write: if admin();
+    }
+
+    match /adminPushTokens/{deviceId} {
+      allow read, delete: if admin() && resource.data.ownerId == request.auth.uid;
+      allow create, update: if admin() && request.resource.data.ownerId == request.auth.uid &&
+        (!exists(/databases/$(database)/documents/adminPushTokens/$(deviceId)) || resource.data.ownerId == request.auth.uid) &&
+        request.resource.data.keys().hasOnly(['ownerId', 'token', 'platform', 'updatedAt']) &&
+        request.resource.data.token is string && request.resource.data.token.size() > 0 && request.resource.data.token.size() < 4096 &&
+        request.resource.data.platform == 'android' && request.resource.data.updatedAt == request.time;
+    }
+
+    match /notifications/{id} {
+      allow read: if staff() || audienceAccess(resource.data);
+      allow write: if staff();
+    }
+
+    match /memberships/{userId} {
+      allow read: if staff() || owns(resource.data) || (signedIn() && request.auth.uid == userId);
+      allow write: if staff();
+    }
+
+    match /consentReviews/{id} {
+      allow read: if staff();
+      // Staff reviews are timestamped and written only by the callable function.
+      allow write: if false;
+    }
+
+    match /messages/{id} {
+      allow read: if staff() || owns(resource.data);
+      allow create: if validClientMessage() || validStaffMessage();
+      allow update: if staff() || (
+        owns(resource.data) &&
+        ownerUnchanged() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readByClient', 'updatedAt'])
+      );
+      allow delete: if staff();
+    }
+
+    match /orders/{id} {
+      allow read: if staff() || owns(resource.data);
+      allow update: if staff();
+      allow create, delete: if false;
+    }
+
+    match /commerce/{id} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /stripeEvents/{id} {
+      allow read, write: if false;
+    }
+
+    match /partyMessages/{id} {
+      allow read: if partyAccess();
+      allow create: if partyAccess() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        request.resource.data.body is string &&
+        request.resource.data.body.size() > 0 &&
+        request.resource.data.body.size() <= 2000;
+      allow update, delete: if staff() || (activeMember() && owns(resource.data));
+    }
+
+    match /partySettings/{id} {
+      allow read: if partyAccess();
+      allow write: if staff();
+    }
+
+    match /partyDateSuggestions/{id} {
+      allow read: if partyAccess();
+      allow create: if activeMember() && request.resource.data.ownerId == request.auth.uid;
+      allow delete: if staff() || (activeMember() && owns(resource.data));
+      allow update: if false;
+    }
+
+    match /partyDateVotes/{id} {
+      allow read: if partyAccess();
+      allow create: if activeMember() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        request.resource.data.suggestionId is string &&
+        id == request.resource.data.suggestionId + '_' + request.auth.uid;
+      allow delete: if staff() || (activeMember() && owns(resource.data));
+      allow update: if false;
+    }
+
+    match /partyReferences/{id} {
+      allow read: if partyAccess();
+      allow create: if activeMember() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        request.resource.data.imageUrl is string;
+      allow delete: if staff() || (activeMember() && owns(resource.data));
+      allow update: if false;
+    }
+
+    match /partyRsvps/{userId} {
+      allow read: if partyAccess();
+      allow create, update: if activeMember() &&
+        userId == request.auth.uid &&
+        request.resource.data.ownerId == request.auth.uid &&
+        request.resource.data.status in ['attending', 'maybe', 'not_attending'];
+      allow delete: if staff() || (signedIn() && userId == request.auth.uid);
+    }
+
+    match /partyContributions/{id} {
+      allow read: if partyAccess();
+      allow write: if false;
+    }
+
+    match /relics/{id} {
+      allow read: if staff() || owns(resource.data);
+      allow create, update, delete: if staff();
+    }
+
+    match /inventoryTransactions/{id} {
+      allow read, create: if staff();
+      allow update, delete: if false;
+    }
+
+    match /consentForms/{id} {
+      function appointmentOwnedByClient() {
+        return request.resource.data.appointmentId is string &&
+          exists(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)) &&
+          get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.ownerId == request.auth.uid &&
+          get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.status == 'approved';
+      }
+      allow read: if staff() || owns(resource.data);
+      allow create: if owns(request.resource.data) &&
+        request.resource.data.status == 'draft' &&
+        appointmentOwnedByClient();
+      allow update: if owns(resource.data) &&
+        resource.data.status == 'draft' &&
+        request.resource.data.status == 'draft' &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.appointmentId == resource.data.appointmentId &&
+        request.resource.data.get('signedAt', null) == null &&
+        request.resource.data.get('signedSnapshotSha256', null) == null;
+      allow delete: if owns(resource.data) && resource.data.status == 'draft';
+    }
+
+    match /{collectionName}/{id} {
+      allow read, write: if collectionName in [
+        'inventoryItems', 'tattooSessions', 'studioEquipment',
+        'workflowExperiments', 'suppliers', 'purchaseCartItems'
+      ] && staff();
+    }
+
+    match /{collectionName}/{id} {
+      allow read: if collectionName in ['tattoos', 'referenceImages'] && (staff() || owns(resource.data));
+      allow create: if collectionName in ['tattoos', 'referenceImages'] && owns(request.resource.data);
+      allow update: if collectionName in ['tattoos', 'referenceImages'] && (staff() || (owns(resource.data) && ownerUnchanged()));
+      allow delete: if collectionName in ['tattoos', 'referenceImages'] && (staff() || owns(resource.data));
+    }
+  }
+}

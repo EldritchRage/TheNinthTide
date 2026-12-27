@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
     LayoutDashboard,
@@ -12,15 +12,19 @@ import {
     Shield,
     LogOut,
     X,
+    PartyPopper,
 } from "lucide-react";
 import StudioLogo from "./StudioLogo";
-import { base44 } from "@/api/base44Client";
+import StudioAlertLink from "./StudioAlertLink";
+import { useAuth } from "@/lib/AuthContext";
+import { subscribeToClientThread, subscribeToStudioInbox } from "@/services/messagingService";
 
 const navItems = [
     { to: "/", label: "Dashboard", icon: LayoutDashboard },
     { to: "/appointments", label: "Appointments", icon: Calendar },
     { to: "/galleries", label: "Client Galleries", icon: Images },
     { to: "/membership", label: "Membership", icon: Crown },
+    { to: "/tattoo-party", label: "Tattoo Party", icon: PartyPopper },
     { to: "/merch", label: "Merch", icon: ShoppingBag },
     { to: "/messages", label: "Messages", icon: MessageSquare },
     { to: "/profile", label: "Profile", icon: User },
@@ -29,10 +33,25 @@ const navItems = [
 
 export default function Sidebar({ open, onClose }) {
     const navigate = useNavigate();
+    const { logout, role, user } = useAuth();
+    const [unreadMessages, setUnreadMessages] = useState(0);
+
+    useEffect(() => {
+        if (!user?.uid) return undefined;
+        const isStaff = role === "admin" || role === "artist";
+        const onMessages = (messages) => setUnreadMessages(messages.filter((message) =>
+            isStaff
+                ? message.direction === "inbound" && !message.readByStudio
+                : message.direction === "outbound" && !message.readByClient
+        ).length);
+        return isStaff
+            ? subscribeToStudioInbox(onMessages, () => setUnreadMessages(0))
+            : subscribeToClientThread(user.uid, onMessages, () => setUnreadMessages(0));
+    }, [role, user?.uid]);
 
     const handleLogout = async () => {
-        await base44.auth.logout();
-        window.location.href = "/login";
+        await logout();
+        navigate("/login", { replace: true });
     };
 
     return (
@@ -51,6 +70,7 @@ export default function Sidebar({ open, onClose }) {
                 <div className="flex items-center justify-between px-6 py-6 border-b border-sidebar-border">
                     <StudioLogo />
                     <button
+                        aria-label="Close navigation"
                         onClick={onClose}
                         className="lg:hidden text-muted-foreground hover:text-foreground transition-colors"
                     >
@@ -79,6 +99,11 @@ export default function Sidebar({ open, onClose }) {
                                     )}
                                     <item.icon className="w-[18px] h-[18px] shrink-0" />
                                     <span className="font-medium tracking-wide">{item.label}</span>
+                                    {item.to === "/messages" && unreadMessages > 0 && (
+                                        <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-accent text-accent-foreground text-[10px] flex items-center justify-center">
+                                            {unreadMessages > 99 ? "99+" : unreadMessages}
+                                        </span>
+                                    )}
                                 </>
                             )}
                         </NavLink>
@@ -86,7 +111,8 @@ export default function Sidebar({ open, onClose }) {
                 </nav>
 
                 <div className="px-3 py-4 border-t border-sidebar-border space-y-0.5">
-                    <NavLink
+                    {role === "admin" && <StudioAlertLink user={user} onClose={onClose} />}
+                    {(role === "admin" || role === "artist") && <NavLink
                         to="/admin"
                         onClick={onClose}
                         className={({ isActive }) =>
@@ -98,7 +124,7 @@ export default function Sidebar({ open, onClose }) {
                     >
                         <Shield className="w-[18px] h-[18px] shrink-0" />
                         <span className="font-medium tracking-wide">Artist Dashboard</span>
-                    </NavLink>
+                    </NavLink>}
                     <button
                         onClick={handleLogout}
                         className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm text-muted-foreground hover:text-destructive hover:bg-destructive/5 transition-all"

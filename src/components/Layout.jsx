@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 import { Menu } from "lucide-react";
-import { base44 } from "@/api/base44Client";
+import { dataService as base44 } from "@/services/dataService";
+import { useAuth } from "@/lib/AuthContext";
 import Sidebar from "./Sidebar";
 
 export default function Layout() {
@@ -9,11 +10,12 @@ export default function Layout() {
     const [hasProfile, setHasProfile] = useState(false);
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const navigate = useNavigate();
+    const { user } = useAuth();
 
     useEffect(() => {
         const checkProfile = async () => {
             try {
-                const profiles = await base44.entities.ClientProfile.filter({});
+                const profiles = await base44.entities.ClientProfile.filter({ ownerId: user.uid });
                 setHasProfile(profiles && profiles.length > 0);
             } catch {
                 setHasProfile(false);
@@ -21,7 +23,7 @@ export default function Layout() {
             setProfileChecked(true);
         };
         checkProfile();
-    }, []);
+    }, [user.uid]);
 
     useEffect(() => {
         if (profileChecked && !hasProfile) {
@@ -42,9 +44,10 @@ export default function Layout() {
     return (
         <div className="flex h-screen bg-background overflow-hidden">
             <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-            <main className="flex-1 overflow-y-auto scrollbar-thin rune-bg">
+            <main className="flex-1 min-w-0 overflow-y-auto scrollbar-thin rune-bg">
                 <div className="lg:hidden flex items-center justify-between px-4 py-3 border-b border-border glass sticky top-0 z-30">
                     <button
+                        aria-label="Open navigation"
                         onClick={() => setSidebarOpen(true)}
                         className="p-2 -ml-2 text-muted-foreground hover:text-foreground transition-colors"
                     >
@@ -53,6 +56,12 @@ export default function Layout() {
                     <span className="font-heading text-lg tracking-[0.15em]">DROWNED GOD</span>
                     <div className="w-9" />
                 </div>
+                {import.meta.env.VITE_PRIVATE_BETA === "true" && (
+                    <div role="note" className="border-b border-accent/30 bg-accent/10 px-6 py-3 text-sm text-foreground">
+                        <strong>Private beta.</strong> Use sample details and placeholder images. Do not upload real identification or medical information.
+                        {import.meta.env.VITE_PAYMENT_MODE === "test" && " Payments use Stripe test mode. Use test cards only."}
+                    </div>
+                )}
                 <Outlet />
             </main>
         </div>

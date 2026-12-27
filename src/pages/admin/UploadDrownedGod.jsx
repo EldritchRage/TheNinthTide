@@ -1,10 +1,10 @@
-import React, { useState } from "react";
-import { base44 } from "@/api/base44Client";
+import React, { useCallback, useEffect, useState } from "react";
+import { dataService as base44 } from "@/services/dataService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Loader2, Check, ImagePlus, X } from "lucide-react";
+import { Loader2, Check, ImagePlus, Trash2, X } from "lucide-react";
 import ImageUploader from "@/components/ImageUploader";
 
 export default function UploadDrownedGod() {
@@ -17,26 +17,58 @@ export default function UploadDrownedGod() {
     });
     const [saving, setSaving] = useState(false);
     const [success, setSuccess] = useState(false);
+    const [tattoos, setTattoos] = useState([]);
+    const [deletingId, setDeletingId] = useState("");
+    const [error, setError] = useState("");
+
+    const loadTattoos = useCallback(async () => {
+        try {
+            setTattoos(await base44.entities.DrownedGodTattoo.list("-created_date", 100));
+        } catch (reason) {
+            setError(reason.message || "Unable to load the public gallery.");
+        }
+    }, []);
+
+    useEffect(() => {
+        loadTattoos();
+    }, [loadTattoos]);
 
     const update = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
 
     const handleSubmit = async () => {
         if (!form.finished_image_url || !form.completion_date) return;
         setSaving(true);
+        setError("");
         try {
             await base44.entities.DrownedGodTattoo.create(form);
+            await loadTattoos();
             setSuccess(true);
             setForm({ finished_image_url: "", healed_image_url: "", completion_date: "", notes: "", client_name: "" });
             setTimeout(() => setSuccess(false), 4000);
         } catch (err) {
-            // silent
+            setError(err.message || "Unable to save the tattoo.");
         } finally {
             setSaving(false);
         }
     };
 
+    const handleDelete = async (tattoo) => {
+        const label = tattoo.client_name ? `the tattoo for ${tattoo.client_name}` : "this public tattoo";
+        if (!window.confirm(`Remove ${label} from every client's Drowned God Tattoos gallery?`)) return;
+        setDeletingId(tattoo.id);
+        setError("");
+        try {
+            await base44.entities.DrownedGodTattoo.delete(tattoo.id);
+            setTattoos((current) => current.filter((item) => item.id !== tattoo.id));
+        } catch (reason) {
+            setError(reason.message || "Unable to remove the tattoo.");
+        } finally {
+            setDeletingId("");
+        }
+    };
+
     return (
-        <div className="max-w-xl">
+        <div className="max-w-4xl">
             {success && (
                 <div className="bg-primary/5 border border-primary/20 rounded-xl p-4 mb-6 flex items-center gap-3 animate-fade-in">
                     <Check className="w-5 h-5 text-primary" />
@@ -44,7 +76,9 @@ export default function UploadDrownedGod() {
                 </div>
             )}
 
-            <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+            {error && <p className="mb-5 p-3 rounded-lg border border-destructive/30 bg-destructive/5 text-sm text-destructive">{error}</p>}
+
+            <div className="bg-card border border-border rounded-xl p-6 space-y-5 max-w-xl">
                 <div className="flex items-center gap-2 mb-2">
                     <ImagePlus className="w-4 h-4 text-accent" />
                     <h3 className="font-heading text-lg">Upload Drowned God Tattoo</h3>
@@ -112,6 +146,35 @@ export default function UploadDrownedGod() {
                     )}
                 </Button>
             </div>
+
+            <section className="mt-6 bg-card border border-border rounded-xl p-6">
+                <div className="flex items-center justify-between gap-3 mb-4">
+                    <div>
+                        <h3 className="font-heading text-lg">Public Drowned God Tattoos</h3>
+                        <p className="text-xs text-muted-foreground mt-1">Removing a tattoo hides it from all client galleries.</p>
+                    </div>
+                    <span className="text-xs text-muted-foreground">{tattoos.length} public</span>
+                </div>
+                {tattoos.length ? (
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {tattoos.map((tattoo) => (
+                            <article key={tattoo.id} className="rounded-xl overflow-hidden border border-border bg-muted/20">
+                                <img src={tattoo.finished_image_url} alt={tattoo.notes || "Drowned God tattoo"} className="w-full aspect-square object-cover" />
+                                <div className="p-3">
+                                    <p className="text-sm font-medium truncate">{tattoo.client_name || "Drowned God Tattoo"}</p>
+                                    <p className="text-xs text-muted-foreground mt-1">{tattoo.completion_date || "No completion date"}</p>
+                                    <Button variant="outline" size="sm" className="w-full mt-3 gap-2 text-destructive hover:text-destructive" disabled={deletingId === tattoo.id} onClick={() => handleDelete(tattoo)}>
+                                        {deletingId === tattoo.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                                        Remove Public Tattoo
+                                    </Button>
+                                </div>
+                            </article>
+                        ))}
+                    </div>
+                ) : (
+                    <p className="text-sm text-muted-foreground py-6 text-center">No public Drowned God tattoos have been uploaded.</p>
+                )}
+            </section>
         </div>
     );
 }

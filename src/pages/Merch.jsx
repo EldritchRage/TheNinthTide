@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from "react";
-import { base44 } from "@/api/base44Client";
+import { dataService as base44 } from "@/services/dataService";
 import { Button } from "@/components/ui/button";
-import { ShoppingBag, Package, Sparkles, Loader2 } from "lucide-react";
+import { ShoppingBag, Package, Sparkles, Minus, Plus, Loader2, X } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
+import { commerceService, redirectToCheckout } from "@/services/commerceService";
 
 const categories = [
     { id: "all", label: "All" },
@@ -18,6 +19,21 @@ export default function Merch() {
     const [loading, setLoading] = useState(true);
     const [products, setProducts] = useState([]);
     const [activeCategory, setActiveCategory] = useState("all");
+    const [cart, setCart] = useState([]);
+    const [checkingOut, setCheckingOut] = useState(false);
+    const [checkoutError, setCheckoutError] = useState("");
+
+    useEffect(() => {
+        try {
+            setCart(JSON.parse(localStorage.getItem("ninth-tide-cart") || "[]"));
+        } catch {
+            setCart([]);
+        }
+    }, []);
+
+    useEffect(() => {
+        localStorage.setItem("ninth-tide-cart", JSON.stringify(cart));
+    }, [cart]);
 
     useEffect(() => {
         const fetchProducts = async () => {
@@ -37,6 +53,34 @@ export default function Merch() {
         ? products
         : products.filter((p) => p.category === activeCategory);
 
+    const addToCart = (product) => {
+        setCart((current) => {
+            const existing = current.find((item) => item.productId === product.id);
+            return existing
+                ? current.map((item) => item.productId === product.id ? { ...item, quantity: Math.min(20, item.quantity + 1) } : item)
+                : [...current, { productId: product.id, name: product.name, price: product.price, imageUrl: product.image_url || "", quantity: 1 }];
+        });
+    };
+
+    const changeQuantity = (productId, change) => {
+        setCart((current) => current
+            .map((item) => item.productId === productId ? { ...item, quantity: item.quantity + change } : item)
+            .filter((item) => item.quantity > 0));
+    };
+
+    const checkout = async () => {
+        setCheckingOut(true);
+        setCheckoutError("");
+        try {
+            redirectToCheckout(await commerceService.createMerchCheckout(cart.map(({ productId, quantity }) => ({ productId, quantity }))));
+        } catch (error) {
+            setCheckoutError(error.message || "Unable to start checkout.");
+            setCheckingOut(false);
+        }
+    };
+
+    const cartTotal = cart.reduce((total, item) => total + Number(item.price) * item.quantity, 0);
+
     if (loading) {
         return (
             <div className="flex items-center justify-center h-full min-h-[400px]">
@@ -52,6 +96,48 @@ export default function Merch() {
                 title="Merchandise"
                 subtitle="Wear the mark. Carry the art."
             />
+
+            {cart.length > 0 && (
+                <div className="bg-card border border-accent/20 rounded-xl p-5 mb-8">
+                    <div className="flex items-center justify-between mb-4">
+                        <div>
+                            <p className="text-xs uppercase tracking-[0.18em] text-accent/70">Your cart</p>
+                            <h2 className="font-heading text-xl">{cart.reduce((sum, item) => sum + item.quantity, 0)} item{cart.reduce((sum, item) => sum + item.quantity, 0) === 1 ? "" : "s"}</h2>
+                        </div>
+                        <button type="button" onClick={() => setCart([])} className="text-xs text-muted-foreground hover:text-destructive">Clear cart</button>
+                    </div>
+                    <div className="space-y-3">
+                        {cart.map((item) => (
+                            <div key={item.productId} className="flex items-center gap-3">
+                                <div className="w-11 h-11 rounded-lg bg-muted overflow-hidden shrink-0">
+                                    {item.imageUrl ? <img src={item.imageUrl} alt="" className="w-full h-full object-cover" /> : <Package className="w-5 h-5 m-3 text-muted-foreground" />}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-medium truncate">{item.name}</p>
+                                    <p className="text-xs text-muted-foreground">${Number(item.price).toFixed(2)} each</p>
+                                </div>
+                                <div className="flex items-center border border-border rounded-lg">
+                                    <button type="button" onClick={() => changeQuantity(item.productId, -1)} className="p-2"><Minus className="w-3 h-3" /></button>
+                                    <span className="w-7 text-center text-sm">{item.quantity}</span>
+                                    <button type="button" onClick={() => changeQuantity(item.productId, 1)} className="p-2"><Plus className="w-3 h-3" /></button>
+                                </div>
+                                <button type="button" onClick={() => setCart((current) => current.filter((entry) => entry.productId !== item.productId))} className="p-2 text-muted-foreground hover:text-destructive"><X className="w-4 h-4" /></button>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="flex items-center justify-between mt-5 pt-4 border-t border-border">
+                        <div>
+                            <p className="text-xs text-muted-foreground">Subtotal</p>
+                            <p className="font-heading text-2xl">${cartTotal.toFixed(2)}</p>
+                        </div>
+                        <Button onClick={checkout} disabled={checkingOut} className="gap-2">
+                            {checkingOut && <Loader2 className="w-4 h-4 animate-spin" />}
+                            Secure Checkout
+                        </Button>
+                    </div>
+                    {checkoutError && <p className="text-sm text-destructive mt-3">{checkoutError}</p>}
+                </div>
+            )}
 
             <div className="flex gap-2 mb-8 overflow-x-auto scrollbar-thin pb-1">
                 {categories.map((cat) => (
@@ -106,7 +192,7 @@ export default function Merch() {
                                     <span className="font-heading text-xl text-foreground">
                                         ${typeof product.price === "number" ? product.price.toFixed(2) : product.price}
                                     </span>
-                                    <Button size="sm" variant="outline" disabled={!product.in_stock}>
+                                    <Button size="sm" variant="outline" disabled={!product.in_stock} onClick={() => addToCart(product)}>
                                         {product.in_stock ? "Add to Cart" : "Sold Out"}
                                     </Button>
                                 </div>

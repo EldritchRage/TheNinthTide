@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from "react";
-import { base44 } from "@/api/base44Client";
+import { dataService as base44 } from "@/services/dataService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { User, Share2, HeartPulse, Phone, Palette, Loader2, Save, Pencil } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
+import { useAuth } from "@/lib/AuthContext";
+import ImageUploader from "@/components/ImageUploader";
+import { formatCalendarDate } from "@/lib/date";
 
 const shirtSizes = ["XS", "S", "M", "L", "XL", "2XL", "3XL"];
 
@@ -44,6 +47,7 @@ function EditField({ label, value, onChange, type = "text", textarea = false }) 
 }
 
 export default function Profile() {
+    const { user } = useAuth();
     const [loading, setLoading] = useState(true);
     const [editing, setEditing] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -53,7 +57,7 @@ export default function Profile() {
     useEffect(() => {
         const fetchProfile = async () => {
             try {
-                const profiles = await base44.entities.ClientProfile.filter({});
+                const profiles = await base44.entities.ClientProfile.filter({ ownerId: user.uid });
                 if (profiles?.[0]) {
                     setProfile(profiles[0]);
                     setFormData(profiles[0]);
@@ -65,7 +69,7 @@ export default function Profile() {
             }
         };
         fetchProfile();
-    }, []);
+    }, [user.uid]);
 
     const update = (field, value) => setFormData((prev) => ({ ...prev, [field]: value }));
 
@@ -85,6 +89,12 @@ export default function Profile() {
     const handleCancel = () => {
         setFormData(profile);
         setEditing(false);
+    };
+
+    const handleProfilePhoto = async (url) => {
+        await base44.entities.ClientProfile.update(profile.id, { profile_photo_url: url });
+        setProfile((current) => ({ ...current, profile_photo_url: url }));
+        setFormData((current) => ({ ...current, profile_photo_url: url }));
     };
 
     if (loading) {
@@ -136,6 +146,22 @@ export default function Profile() {
             </PageHeader>
 
             <div className="space-y-5">
+                <div className="bg-card border border-border rounded-xl p-6 flex flex-col sm:flex-row items-center gap-5">
+                    <div className="w-24 h-24 rounded-full overflow-hidden bg-muted border border-border flex items-center justify-center shrink-0">
+                        {d.profile_photo_url ? (
+                            <img src={d.profile_photo_url} alt={`${d.first_name || "Client"} profile`} className="w-full h-full object-cover" />
+                        ) : (
+                            <User className="w-10 h-10 text-muted-foreground" />
+                        )}
+                    </div>
+                    <div className="text-center sm:text-left">
+                        <h3 className="font-heading text-lg">Profile Picture</h3>
+                        <p className="text-sm text-muted-foreground mt-1 mb-3">JPG, PNG, or WebP. Your client profile icon is used when no photo is uploaded.</p>
+                        {editing && (
+                            <ImageUploader onUpload={handleProfilePhoto} category="profile" label={d.profile_photo_url ? "Change Picture" : "Upload Picture"} />
+                        )}
+                    </div>
+                </div>
                 <Section icon={User} title="Personal Information">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {editing ? (
@@ -155,7 +181,7 @@ export default function Profile() {
                             <>
                                 <DisplayField label="First Name" value={d.first_name} />
                                 <DisplayField label="Last Name" value={d.last_name} />
-                                <DisplayField label="Birthday" value={d.birthday ? new Date(d.birthday).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : ""} />
+                                <DisplayField label="Birthday" value={formatCalendarDate(d.birthday, { month: "long", day: "numeric", year: "numeric" })} />
                                 <DisplayField label="Phone Number" value={d.phone_number} />
                                 <DisplayField label="Email Address" value={d.email} />
                                 <div className="md:col-span-2">

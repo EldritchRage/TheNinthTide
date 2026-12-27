@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">The Ninth Tide</string>
+    <string name="title_activity_main">The Ninth Tide</string>
+    <string name="package_name">com.drownedgodstudio.ninthtide</string>
+    <string name="custom_url_scheme">com.drownedgodstudio.ninthtide</string>
+</resources>

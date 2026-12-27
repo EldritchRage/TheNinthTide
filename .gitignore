@@ -1,6 +1,7 @@
 #env
 .env
 .env.*
+!.env.example
 
 # Logs
 /logs
@@ -14,6 +15,10 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+dist-android
+*.jks
+*.keystore
+android/key.properties
 *.local
 
 # Editor directories and files
@@ -30,3 +35,10 @@ dist-ssr
 .env
 .vite
 base44/.app.jsonc
+
+# Local artifacts / duplicates (Dec 27, 2026)
+output/
+tmp/
+*.tar.gz
+.firebase/
+NinthTide/

@@ -1,0 +1,72 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      let account = firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+      return request.auth != null && account.get('banType', 'none') != 'permanent' &&
+        !(account.get('banType', 'none') == 'temporary' &&
+          account.get('bannedUntil', null) is timestamp && account.bannedUntil > request.time);
+    }
+    function staff() {
+      return signedIn() && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['admin', 'artist'];
+    }
+    function activeMember() {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/memberships/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/memberships/$(request.auth.uid)).data.status == 'active';
+    }
+
+    match /designs/{clientId}/{assetId}/{fileName} {
+      allow read: if signedIn() && (staff() || request.auth.uid == clientId);
+      allow create: if resource == null && staff() && request.resource.size < 8 * 1024 * 1024 &&
+        request.resource.contentType.matches('(image/jpeg|image/png|image/webp)');
+      allow update, delete: if false;
+    }
+
+    match /users/{userId}/party-references/{fileName} {
+      allow read: if staff() || activeMember();
+      allow write: if signedIn() && request.auth.uid == userId
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('(image/jpeg|image/png|image/webp)');
+    }
+
+    match /users/{userId}/relic-images/{fileName} {
+      allow read: if signedIn();
+      allow write: if staff() && request.auth.uid == userId
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('(image/jpeg|image/png|image/webp)');
+    }
+
+    match /users/{userId}/consents/{consentId}/government-id/{fileName} {
+      function consent() {
+        return firestore.get(/databases/(default)/documents/consentForms/$(consentId));
+      }
+      allow read: if signedIn() && (request.auth.uid == userId || staff()) && consent().data.ownerId == userId;
+      allow create: if resource == null && signedIn() && request.auth.uid == userId &&
+        consent().data.ownerId == userId && consent().data.status == 'draft' &&
+        request.resource.size < 8 * 1024 * 1024 &&
+        request.resource.contentType.matches('(image/jpeg|image/png|image/webp)');
+      allow update, delete: if false;
+    }
+
+    match /users/{userId}/consents/{consentId}/final/{fileName} {
+      function consent() {
+        return firestore.get(/databases/(default)/documents/consentForms/$(consentId));
+      }
+      allow read: if signedIn() && (request.auth.uid == userId || staff()) && consent().data.ownerId == userId;
+      allow create: if resource == null && signedIn() && request.auth.uid == userId &&
+        consent().data.ownerId == userId && consent().data.status == 'draft' &&
+        request.resource.size < 15 * 1024 * 1024 &&
+        request.resource.contentType == 'application/pdf';
+      allow update, delete: if false;
+    }
+
+    match /users/{userId}/{category}/{fileName} {
+      allow read: if signedIn() && (request.auth.uid == userId || staff());
+      allow write: if signedIn() && request.auth.uid == userId
+        && category != 'relic-images'
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('(image/jpeg|image/png|image/webp|application/pdf)');
+    }
+  }
+}

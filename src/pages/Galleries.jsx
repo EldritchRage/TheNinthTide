@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { base44 } from "@/api/base44Client";
+import { dataService as base44 } from "@/services/dataService";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Loader2, Trash2, Plus, Calendar, X } from "lucide-react";
+import { Plus, Calendar, X } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import GalleryGrid from "@/components/GalleryGrid";
 import ImageUploader from "@/components/ImageUploader";
+import { useAuth } from "@/lib/AuthContext";
 
 const tabs = [
     { id: "current", label: "Current Tattoos" },
@@ -16,6 +16,7 @@ const tabs = [
 ];
 
 export default function Galleries() {
+    const { user } = useAuth();
     const [activeTab, setActiveTab] = useState("current");
     const [currentTattoos, setCurrentTattoos] = useState([]);
     const [references, setReferences] = useState([]);
@@ -27,8 +28,8 @@ export default function Galleries() {
         setLoading(true);
         try {
             const [ct, ref, dg] = await Promise.all([
-                base44.entities.CurrentTattooImage.list("-created_date", 50).catch(() => []),
-                base44.entities.ReferenceImage.list("-created_date", 50).catch(() => []),
+                base44.entities.CurrentTattooImage.filter({ ownerId: user.uid }, "-created_date", 50).catch(() => []),
+                base44.entities.ReferenceImage.filter({ ownerId: user.uid }, "-created_date", 50).catch(() => []),
                 base44.entities.DrownedGodTattoo.list("-created_date", 50).catch(() => []),
             ]);
             setCurrentTattoos(ct || []);
@@ -39,7 +40,7 @@ export default function Galleries() {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [user.uid]);
 
     useEffect(() => {
         fetchAll();

@@ -1,0 +1,15 @@
+[
+  {
+    "origin": [
+      "http://127.0.0.1:5173",
+      "http://localhost:5173",
+      "https://localhost",
+      "https://drowned-god-studio.sknight10510.chatgpt.site",
+      "https://the-ninth-tide-app.web.app",
+      "https://the-ninth-tide-app.firebaseapp.com"
+    ],
+    "method": ["GET", "HEAD"],
+    "responseHeader": ["Content-Type", "Content-Length", "Content-Disposition", "ETag", "Authorization", "X-Firebase-AppCheck", "X-Firebase-Storage-Version"],
+    "maxAgeSeconds": 3600
+  }
+]

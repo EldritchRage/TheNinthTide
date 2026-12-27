@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/lib/AuthContext";
-import { base44 } from "@/api/base44Client";
+import { dataService as base44 } from "@/services/dataService";
 import {
     Shield,
     Users,
@@ -9,31 +9,46 @@ import {
     MessageSquare,
     Image as ImageIcon,
     Lock,
-    Loader2,
+    CreditCard,
+    PartyPopper,
+    BrainCircuit,
 } from "lucide-react";
 import CreateAvailability from "./admin/CreateAvailability";
 import AdminAppointments from "./admin/AdminAppointments";
 import AdminClients from "./admin/AdminClients";
 import UploadDrownedGod from "./admin/UploadDrownedGod";
 import AdminProducts from "./admin/AdminProducts";
+import AdminCommerce from "./admin/AdminCommerce";
+import AdminParty from "./admin/AdminParty";
+import StudioWorkflow from "./StudioWorkflow";
+import ScheduleCalendar from "@/components/ScheduleCalendar";
+import { useSearchParams } from "react-router-dom";
+import StudioIntelligence from "./admin/StudioIntelligence";
 
 const tabs = [
     { id: "overview", label: "Overview", icon: Shield },
+    { id: "schedule", label: "Schedule", icon: Calendar },
     { id: "availability", label: "Create Availability", icon: Calendar },
     { id: "appointments", label: "Appointments", icon: Calendar },
     { id: "clients", label: "Clients", icon: Users },
     { id: "gallery", label: "Drowned God Tattoos", icon: ImageIcon },
     { id: "products", label: "Merchandise", icon: ShoppingBag },
+    { id: "commerce", label: "Commerce", icon: CreditCard },
+    { id: "party", label: "Tattoo Party", icon: PartyPopper },
+    { id: "intelligence", label: "Studio Intelligence", icon: BrainCircuit },
 ];
 
 export default function AdminDashboard() {
     const { user } = useAuth();
-    const [activeTab, setActiveTab] = useState("overview");
+    const [params, setParams] = useSearchParams();
+    const activeTab = params.get("tab") || "overview";
+    const setActiveTab = (tab) => setParams({ tab });
+    const [studioTab, setStudioTab] = useState("workflow");
     const [stats, setStats] = useState({ clients: 0, appointments: 0, products: 0, messages: 0 });
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        if (!user || user.role !== "admin") {
+        if (!user || !["admin", "artist"].includes(user.role)) {
             setLoading(false);
             return;
         }
@@ -49,7 +64,7 @@ export default function AdminDashboard() {
                     clients: clients?.length || 0,
                     appointments: appts?.length || 0,
                     products: products?.length || 0,
-                    messages: msgs?.length || 0,
+                    messages: msgs?.filter((message) => message.direction === "inbound" && !message.readByStudio).length || 0,
                 });
             } catch (err) {
                 // silent
@@ -59,14 +74,14 @@ export default function AdminDashboard() {
         fetchStats();
     }, [user]);
 
-    if (!loading && (!user || user.role !== "admin")) {
+    if (!loading && (!user || !["admin", "artist"].includes(user.role))) {
         return (
             <div className="p-6 md:p-10 max-w-3xl mx-auto">
                 <div className="flex flex-col items-center justify-center py-20 text-center">
                     <div className="p-4 rounded-full bg-muted/50 border border-border mb-4">
                         <Lock className="w-8 h-8 text-muted-foreground" />
                     </div>
-                    <h1 className="font-heading text-2xl">Admin Access Required</h1>
+                    <h1 className="font-heading text-2xl">Studio Access Required</h1>
                     <p className="text-sm text-muted-foreground mt-2 max-w-sm">
                         You need artist/admin privileges to access the studio dashboard. Contact the studio if you believe this is an error.
                     </p>
@@ -87,7 +102,7 @@ export default function AdminDashboard() {
         { label: "Total Clients", value: stats.clients, icon: Users, color: "text-primary" },
         { label: "Appointments", value: stats.appointments, icon: Calendar, color: "text-accent" },
         { label: "Products", value: stats.products, icon: ShoppingBag, color: "text-primary" },
-        { label: "Messages", value: stats.messages, icon: MessageSquare, color: "text-accent" },
+        { label: "Unread Messages", value: stats.messages, icon: MessageSquare, color: "text-accent" },
     ];
 
     return (
@@ -102,7 +117,7 @@ export default function AdminDashboard() {
             </div>
 
             <div className="flex gap-1 mb-8 border-b border-border overflow-x-auto scrollbar-thin">
-                {tabs.map((tab) => (
+                {tabs.filter((tab) => user.role === "admin" || !["clients", "commerce"].includes(tab.id)).map((tab) => (
                     <button
                         key={tab.id}
                         onClick={() => setActiveTab(tab.id)}
@@ -130,11 +145,15 @@ export default function AdminDashboard() {
                         ))}
                     </div>
                 )}
+                {activeTab === "schedule" && <ScheduleCalendar />}
                 {activeTab === "availability" && <CreateAvailability />}
                 {activeTab === "appointments" && <AdminAppointments />}
-                {activeTab === "clients" && <AdminClients />}
+                {user.role === "admin" && activeTab === "clients" && <AdminClients />}
                 {activeTab === "gallery" && <UploadDrownedGod />}
                 {activeTab === "products" && <AdminProducts />}
+                {user.role === "admin" && activeTab === "commerce" && <AdminCommerce />}
+                {activeTab === "party" && <AdminParty />}
+                {activeTab === "intelligence" && <><div className="flex flex-wrap gap-2 mb-5">{user.role === "admin" && <button className="border rounded-lg p-3" aria-pressed={studioTab === "workflow"} onClick={() => setStudioTab("workflow")}>Studio Workflow</button>}<button className="border rounded-lg p-3" aria-pressed={studioTab === "intelligence"} onClick={() => setStudioTab("intelligence")}>Studio Intelligence</button></div>{user.role === "admin" && studioTab === "workflow" ? <StudioWorkflow /> : <StudioIntelligence />}</>}
             </div>
         </div>
     );

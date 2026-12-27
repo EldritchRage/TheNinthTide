@@ -1,9 +1,9 @@
 import React, { useState, useRef } from "react";
 import { Upload, Loader2 } from "lucide-react";
-import { base44 } from "@/api/base44Client";
+import { uploadUserFile } from "@/services/storageService";
 import { Button } from "@/components/ui/button";
 
-export default function ImageUploader({ onUpload, label = "Upload Image", variant = "default", className = "" }) {
+export default function ImageUploader({ onUpload, label = "Upload Image", variant = "default", category = "images", className = "" }) {
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState("");
     const fileInputRef = useRef(null);
@@ -13,10 +13,10 @@ export default function ImageUploader({ onUpload, label = "Upload Image", varian
         setUploading(true);
         setError("");
         try {
-            const result = await base44.integrations.Core.UploadFile({ file });
-            onUpload(result.file_url);
+            const url = await uploadUserFile(file, category);
+            await onUpload(url);
         } catch (err) {
-            setError("Failed to upload image. Please try again.");
+            setError(err.message || "Failed to upload image. Please try again.");
         } finally {
             setUploading(false);
             if (fileInputRef.current) fileInputRef.current.value = "";

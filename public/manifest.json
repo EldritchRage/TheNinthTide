@@ -1,0 +1,29 @@
+{
+  "name": "Drowned God Studio Portal",
+  "short_name": "Ninth Tide",
+  "description": "The private digital home for clients of Drowned God Studio.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#061416",
+  "theme_color": "#061416",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { base44 } from "@/api/base44Client";
+import { dataService as base44 } from "@/services/dataService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Plus, Trash2, Loader2, Package, X } from "lucide-react";
 import ImageUploader from "@/components/ImageUploader";
 import EmptyState from "@/components/EmptyState";
+import { commerceService } from "@/services/commerceService";
 
 const categories = [
     { value: "shirts", label: "Shirts" },
@@ -21,6 +22,8 @@ export default function AdminProducts() {
     const [loading, setLoading] = useState(true);
     const [showForm, setShowForm] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [syncingId, setSyncingId] = useState("");
+    const [error, setError] = useState("");
     const [form, setForm] = useState({
         name: "",
         category: "shirts",
@@ -52,14 +55,28 @@ export default function AdminProducts() {
         if (!form.name || !form.price) return;
         setSaving(true);
         try {
-            await base44.entities.Product.create(form);
+            const product = await base44.entities.Product.create(form);
+            await commerceService.syncProduct(product.id);
             setForm({ name: "", category: "shirts", price: 0, description: "", image_url: "", in_stock: true });
             setShowForm(false);
             fetchProducts();
         } catch (err) {
-            // silent
+            setError(err.message || "Unable to add and synchronize the product.");
         } finally {
             setSaving(false);
+        }
+    };
+
+    const syncProduct = async (product) => {
+        setSyncingId(product.id);
+        setError("");
+        try {
+            await commerceService.syncProduct(product.id);
+            await fetchProducts();
+        } catch (err) {
+            setError(err.message || "Unable to synchronize this product.");
+        } finally {
+            setSyncingId("");
         }
     };
 
@@ -136,6 +153,7 @@ export default function AdminProducts() {
                     </Button>
                 </div>
             )}
+            {error && <p className="text-sm text-destructive mb-4">{error}</p>}
 
             {products.length > 0 ? (
                 <div className="space-y-2">
@@ -153,7 +171,11 @@ export default function AdminProducts() {
                             <div className="flex-1 min-w-0">
                                 <p className="text-sm font-medium text-foreground">{product.name}</p>
                                 <p className="text-xs text-muted-foreground">{categories.find((c) => c.value === product.category)?.label} · ${product.price?.toFixed(2)}</p>
+                                <p className="text-[10px] font-mono text-muted-foreground mt-1 truncate">{product.stripePriceId || "Not synchronized with Stripe"}</p>
                             </div>
+                            <Button size="sm" variant="outline" onClick={() => syncProduct(product)} disabled={syncingId === product.id}>
+                                {syncingId === product.id ? <Loader2 className="w-4 h-4 animate-spin" /> : product.stripePriceId ? "Resync" : "Sync"}
+                            </Button>
                             <button onClick={() => handleDelete(product)} className="p-2 text-muted-foreground hover:text-destructive transition-colors">
                                 <Trash2 className="w-4 h-4" />
                             </button>

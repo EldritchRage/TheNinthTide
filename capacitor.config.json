@@ -1,0 +1,14 @@
+{
+  "appId": "com.drownedgodstudio.ninthtide",
+  "appName": "The Ninth Tide",
+  "webDir": "dist-android",
+  "loggingBehavior": "none",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": ["google.com"]
+    }
+  }
+}

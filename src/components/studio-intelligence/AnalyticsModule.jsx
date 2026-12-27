@@ -1,0 +1,9 @@
+import { BarChart3, DollarSign, Timer, TrendingUp } from "lucide-react";
+const money = (value) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((Number(value) || 0) / 100);
+export default function AnalyticsModule({ analytics, recommendations = [] }) {
+    const cards = [["Recorded Tattoos", analytics.tattooCount, BarChart3], ["Average Time", `${analytics.averageMinutes} min`, Timer], ["Average Supply Cost", money(analytics.averageSupplyCostCents), DollarSign], ["Estimated Profit", money(analytics.estimatedProfitCents), TrendingUp]];
+    return <div className="space-y-5"><div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">{cards.map(([label, value, Icon]) => <div key={label} className="bg-card border border-border rounded-xl p-5"><Icon className="w-5 h-5 text-accent mb-3" /><p className="font-heading text-2xl">{value}</p><p className="text-xs text-muted-foreground">{label}</p></div>)}</div>
+        <div className="grid lg:grid-cols-2 gap-5"><section className="bg-card border border-border rounded-xl p-5"><h3 className="font-heading text-xl">Most Consumed Supplies</h3><div className="mt-3 space-y-2">{analytics.supplyUsage.slice(0, 10).map((item) => <div key={item.name} className="flex justify-between text-sm border-b border-border py-2"><span>{item.name}</span><span className="text-muted-foreground">{item.quantity} {item.unit} · {money(item.cost)}</span></div>)}</div></section>
+        <section className="bg-card border border-accent/20 rounded-xl p-5"><h3 className="font-heading text-xl text-accent">Studio Intelligence</h3><div className="mt-3 space-y-3">{recommendations.map((item) => <p key={item} className="text-sm p-3 rounded-lg bg-accent/5 border border-accent/10">{item}</p>)}{!recommendations.length && <p className="text-sm text-muted-foreground">Complete tattoos to build the recommendation dataset.</p>}</div></section></div>
+    </div>;
+}

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { Link } from "react-router-dom";
-import { base44 } from "@/api/base44Client";
+import { Link, Navigate } from "react-router-dom";
+import { signInWithEmail, signInWithGoogle } from "@/services/authService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,19 +8,22 @@ import { LogIn, Mail, Lock, Loader2 } from "lucide-react";
 import AuthLayout from "@/components/AuthLayout";
 import GoogleIcon from "@/components/GoogleIcon";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useAuth } from "@/lib/AuthContext";
 
 export default function Login() {
+    const { isAuthenticated } = useAuth();
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
+    const [signInProgress, setSignInProgress] = useState("");
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError("");
         setLoading(true);
         try {
-            await base44.auth.loginViaEmailPassword(email, password);
+            await signInWithEmail(email, password);
             window.location.href = "/";
         } catch (err) {
             setError(err.message || "Invalid email or password");
@@ -29,9 +32,21 @@ export default function Login() {
         }
     };
 
-    const handleGoogle = () => {
-        base44.auth.loginWithProvider("google", "/");
+    const handleGoogle = async () => {
+        setError("");
+        setLoading(true);
+        try {
+            const credential = await signInWithGoogle(setSignInProgress);
+            if (credential) window.location.href = "/";
+        } catch (err) {
+            setError(err.message || "Google sign-in failed");
+        } finally {
+            setLoading(false);
+            setSignInProgress("");
+        }
     };
+
+    if (isAuthenticated) return <Navigate to="/" replace />;
 
     return (
         <AuthLayout
@@ -51,9 +66,10 @@ export default function Login() {
                 variant="outline"
                 className="w-full h-12 text-sm font-medium mb-6"
                 onClick={handleGoogle}
+                disabled={loading}
             >
                 <GoogleIcon className="w-5 h-5 mr-2" />
-                Continue with Google
+                {signInProgress || "Continue with Google"}
             </Button>
 
             <div className="relative mb-6">

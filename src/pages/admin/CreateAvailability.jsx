@@ -1,11 +1,12 @@
-import React, { useState } from "react";
-import { base44 } from "@/api/base44Client";
+import React, { useCallback, useEffect, useState } from "react";
+import { dataService as base44 } from "@/services/dataService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, Check, Send, Calendar, Globe, Crown, Users } from "lucide-react";
+import { workflowService } from "@/services/workflowService";
+import { Loader2, Check, Send, Calendar, Globe, Crown, Users, Pencil, Trash2, X } from "lucide-react";
 
 const audiences = [
     { value: "everyone", label: "Everyone", icon: Globe },
@@ -24,34 +25,61 @@ export default function CreateAvailability() {
     const [sendNotification, setSendNotification] = useState(true);
     const [saving, setSaving] = useState(false);
     const [success, setSuccess] = useState(false);
+    const [openings, setOpenings] = useState([]);
+    const [editingId, setEditingId] = useState("");
+    const [error, setError] = useState("");
+
+    const loadOpenings = useCallback(async () => {
+        const records = await base44.entities.Appointment.list("date", 100).catch(() => []);
+        setOpenings(records.filter((item) => item.status === "available"));
+    }, []);
+
+    useEffect(() => { loadOpenings(); }, [loadOpenings]);
 
     const update = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
 
     const handleSubmit = async () => {
         if (!form.date || !form.time) return;
         setSaving(true);
+        setError("");
         try {
-            await base44.entities.Appointment.create({ ...form, status: "available" });
-            if (sendNotification) {
+            const appointment = await workflowService.saveOpening({ ...form, id: editingId || undefined });
+            if (sendNotification && !editingId) {
                 await base44.entities.Notification.create({
                     title: "Unexpected Opening Available",
                     body: `Drowned God Studio has an opening on ${new Date(form.date).toLocaleDateString("en-US", { month: "long", day: "numeric" })} at ${form.time}. Tap to reserve.`,
                     type: "appointment",
                     audience: form.audience,
+                    appointmentId: appointment.id,
                 });
             }
             setSuccess(true);
+            setEditingId("");
             setForm({ date: "", time: "", estimated_hours: 2, description: "", audience: "everyone" });
+            await loadOpenings();
             setTimeout(() => setSuccess(false), 4000);
         } catch (err) {
-            // silent
+            setError(err.message || "Unable to save availability.");
         } finally {
             setSaving(false);
         }
     };
 
+    const editOpening = (opening) => {
+        setEditingId(opening.id);
+        setForm({ date: opening.date || "", time: opening.time || "", estimated_hours: opening.estimated_hours || 2, description: opening.description || "", audience: opening.audience || "everyone" });
+        setSendNotification(false);
+    };
+
+    const deleteOpening = async (opening) => {
+        if (!window.confirm("Permanently delete this available opening?")) return;
+        await base44.entities.Appointment.delete(opening.id);
+        await loadOpenings();
+    };
+
     return (
-        <div className="max-w-xl">
+        <div className="max-w-4xl">
+            {error && <p role="alert" className="mb-4 text-sm text-destructive">{error}</p>}
             {success && (
                 <div className="bg-primary/5 border border-primary/20 rounded-xl p-4 mb-6 flex items-center gap-3 animate-fade-in">
                     <Check className="w-5 h-5 text-primary" />
@@ -59,10 +87,10 @@ export default function CreateAvailability() {
                 </div>
             )}
 
-            <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+            <div className="bg-card border border-border rounded-xl p-6 space-y-5 max-w-xl">
                 <div className="flex items-center gap-2 mb-2">
                     <Calendar className="w-4 h-4 text-accent" />
-                    <h3 className="font-heading text-lg">Create Availability</h3>
+                    <h3 className="font-heading text-lg">{editingId ? "Edit Availability" : "Create Availability"}</h3>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
@@ -118,13 +146,13 @@ export default function CreateAvailability() {
                     </div>
                 </div>
 
-                <div className="flex items-center gap-3 pt-2 border-t border-border">
+                {!editingId && <div className="flex items-center gap-3 pt-2 border-t border-border">
                     <Checkbox id="notify" checked={sendNotification} onCheckedChange={setSendNotification} />
                     <label htmlFor="notify" className="text-sm text-muted-foreground cursor-pointer select-none flex items-center gap-1.5">
                         <Send className="w-3.5 h-3.5" />
                         Send push notification to clients
                     </label>
-                </div>
+                </div>}
 
                 <Button onClick={handleSubmit} disabled={!form.date || !form.time || saving} className="w-full h-11 gap-2">
                     {saving ? (
@@ -133,11 +161,23 @@ export default function CreateAvailability() {
                         </>
                     ) : (
                         <>
-                            <Calendar className="w-4 h-4" /> Create Availability
+                            <Calendar className="w-4 h-4" /> {editingId ? "Save Changes" : "Create Availability"}
                         </>
                     )}
                 </Button>
+                {editingId && <Button variant="ghost" className="w-full gap-2" onClick={() => { setEditingId(""); setForm({ date: "", time: "", estimated_hours: 2, description: "", audience: "everyone" }); }}><X className="w-4 h-4" /> Cancel Editing</Button>}
             </div>
+
+            <section className="mt-6 bg-card border border-border rounded-xl p-6">
+                <h3 className="font-heading text-lg mb-4">Available Openings</h3>
+                <div className="space-y-2">
+                    {openings.map((opening) => <div key={opening.id} className="flex items-center justify-between gap-3 p-3 rounded-lg border border-border">
+                        <div><p className="text-sm font-medium">{opening.date} at {opening.time}</p><p className="text-xs text-muted-foreground">{opening.description || "No description"}</p></div>
+                        <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => editOpening(opening)}><Pencil className="w-4 h-4" /></Button><Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => deleteOpening(opening)}><Trash2 className="w-4 h-4" /></Button></div>
+                    </div>)}
+                    {!openings.length && <p className="text-sm text-muted-foreground">No available openings.</p>}
+                </div>
+            </section>
         </div>
     );
 }

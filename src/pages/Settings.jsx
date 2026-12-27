@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import { useAuth } from "@/lib/AuthContext";
-import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import {
     User,
@@ -8,54 +7,49 @@ import {
     Shield,
     LogOut,
     Mail,
-    Palette,
-    Calendar,
-    Crown,
-    MessageSquare,
 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
-
-function Toggle({ enabled, onClick }) {
-    return (
-        <button
-            onClick={onClick}
-            className={`relative w-11 h-6 rounded-full transition-colors duration-200 ${enabled ? "bg-primary" : "bg-muted"}`}
-        >
-            <span
-                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${enabled ? "translate-x-5" : ""}`}
-            />
-        </button>
-    );
-}
-
-function SettingRow({ icon: Icon, title, description, children }) {
-    return (
-        <div className="flex items-center justify-between py-4 border-b border-border last:border-0">
-            <div className="flex items-start gap-3">
-                <Icon className="w-4 h-4 text-muted-foreground mt-0.5 shrink-0" />
-                <div>
-                    <p className="text-sm font-medium text-foreground">{title}</p>
-                    {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
-                </div>
-            </div>
-            {children}
-        </div>
-    );
-}
+import { requestPasswordReset } from "@/services/authService";
+import { useNavigate } from "react-router-dom";
+import { connectAdminPush, removeAdminPush, supportsAndroidPush } from "@/services/studioAlertsService";
 
 export default function Settings() {
-    const { user } = useAuth();
-    const [prefs, setPrefs] = useState({
-        appointment_notifications: true,
-        shop_announcements: true,
-        membership_updates: true,
-        message_notifications: true,
-    });
-
-    const togglePref = (key) => setPrefs((prev) => ({ ...prev, [key]: !prev[key] }));
+    const { user, logout } = useAuth();
+    const navigate = useNavigate();
+    const [pushBusy, setPushBusy] = useState(false);
+    const [pushMessage, setPushMessage] = useState("");
+    const configurePush = async (enabled) => {
+        setPushBusy(true);
+        setPushMessage("");
+        try {
+            if (enabled) {
+                const granted = await connectAdminPush(user.uid, navigate, true);
+                setPushMessage(granted ? "This phone is registered for new-account notifications." : "Notifications are blocked. Allow them in Android Settings for The Ninth Tide, then try again.");
+            } else {
+                await removeAdminPush(user.uid);
+                setPushMessage("New-account push notifications disabled on this phone.");
+            }
+        } catch (error) {
+            setPushMessage(error.message || "Unable to update notification settings.");
+        } finally { setPushBusy(false); }
+    };
+    const [resetBusy, setResetBusy] = useState(false);
+    const [resetMessage, setResetMessage] = useState("");
+    const resetPassword = async () => {
+        setResetBusy(true);
+        setResetMessage("");
+        try {
+            await requestPasswordReset(user.email);
+            setResetMessage("Password reset email sent. Check your inbox and spam folder. If you use Google sign-in, manage your password through Google.");
+        } catch {
+            setResetMessage("Unable to send the reset email. Please try again shortly.");
+        } finally {
+            setResetBusy(false);
+        }
+    };
 
     const handleLogout = async () => {
-        await base44.auth.logout();
+        await logout();
         window.location.href = "/login";
     };
 
@@ -83,7 +77,10 @@ export default function Settings() {
                                 <p className="text-sm text-foreground">{user?.email || "—"}</p>
                             </div>
                         </div>
-                        <Button variant="outline" size="sm">Change Password</Button>
+                        <Button variant="outline" size="sm" onClick={resetPassword} disabled={resetBusy || !user?.email}>
+                            {resetBusy ? "Sending…" : "Send Password Reset Email"}
+                        </Button>
+                        {resetMessage && <p role="status" className="text-xs text-muted-foreground">{resetMessage}</p>}
                     </div>
                 </div>
 
@@ -92,48 +89,16 @@ export default function Settings() {
                         <Bell className="w-4 h-4 text-accent" />
                         <h3 className="font-heading text-lg">Notifications</h3>
                     </div>
-                    <SettingRow
-                        icon={Calendar}
-                        title="Appointment Notifications"
-                        description="Get notified about new openings and appointment updates"
-                    >
-                        <Toggle enabled={prefs.appointment_notifications} onClick={() => togglePref("appointment_notifications")} />
-                    </SettingRow>
-                    <SettingRow
-                        icon={Bell}
-                        title="Shop Announcements"
-                        description="Studio news, events, and announcements"
-                    >
-                        <Toggle enabled={prefs.shop_announcements} onClick={() => togglePref("shop_announcements")} />
-                    </SettingRow>
-                    <SettingRow
-                        icon={Crown}
-                        title="Membership Updates"
-                        description="Renewal reminders and exclusive member content"
-                    >
-                        <Toggle enabled={prefs.membership_updates} onClick={() => togglePref("membership_updates")} />
-                    </SettingRow>
-                    <SettingRow
-                        icon={MessageSquare}
-                        title="Message Notifications"
-                        description="New messages from the studio"
-                    >
-                        <Toggle enabled={prefs.message_notifications} onClick={() => togglePref("message_notifications")} />
-                    </SettingRow>
-                </div>
+                    {user?.role === "admin" ? <div className="space-y-3">
+                        <p className="text-xs text-muted-foreground">New accounts appear in Studio alerts. Android admins can also receive notifications while the app is closed. Message and appointment push notifications are not enabled yet.</p>
+                        <Button variant="outline" size="sm" onClick={() => navigate("/studio-alerts")}>Open Studio alerts</Button>
+                        {supportsAndroidPush() && <div className="flex flex-wrap gap-2">
+                            <Button size="sm" disabled={pushBusy} onClick={() => configurePush(true)}>{pushBusy ? "Updating…" : "Enable account alerts on this phone"}</Button>
+                            <Button variant="outline" size="sm" disabled={pushBusy} onClick={() => configurePush(false)}>Disable on this phone</Button>
+                        </div>}
+                        {pushMessage && <p role="status" className="text-sm text-muted-foreground">{pushMessage}</p>}
+                    </div> : <p className="text-xs text-muted-foreground">Check Appointments and Messages in the app for updates. Client email and push notifications are not enabled yet.</p>}
 
-                <div className="bg-card border border-border rounded-xl p-6">
-                    <div className="flex items-center gap-2 mb-2">
-                        <Palette className="w-4 h-4 text-accent" />
-                        <h3 className="font-heading text-lg">Display</h3>
-                    </div>
-                    <SettingRow
-                        icon={Palette}
-                        title="Dark Theme"
-                        description="The studio portal is designed for dark mode"
-                    >
-                        <Toggle enabled={true} onClick={() => { }} />
-                    </SettingRow>
                 </div>
 
                 <div className="bg-card border border-border rounded-xl p-6">
@@ -142,8 +107,9 @@ export default function Settings() {
                         <h3 className="font-heading text-lg">Privacy & Data</h3>
                     </div>
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                        Your personal and medical information is stored securely and used only for tattoo services.
-                        Drowned God Studio does not share your data with third parties. You may request data deletion at any time.
+                        The studio uses Firebase to store account and service information and Stripe to process payments.
+                        Contact the studio through Messages to request access to or deletion of your data.
+                        During beta, use sample information and placeholder images instead of real medical details or identification.
                     </p>
                 </div>
 
