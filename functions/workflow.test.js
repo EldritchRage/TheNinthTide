@@ -41,6 +41,7 @@ function fixture() {
         "firebase-admin/storage": { getStorage: () => ({ bucket: () => ({ file: () => ({ getMetadata: async () => [{ contentType: "image/png", size: 1000 }] }) }) }) },
         "firebase-admin/messaging": { getMessaging: () => ({}) },
         "./message-alert-service": { createMessageNotifier: () => () => Promise.resolve() },
+        "./stale-calendar-alert-service": { createStaleCalendarNotifier: () => async (info) => { records.set("studioAlerts/stale_calendar", info); } },
         "./workflow-policy": require("./workflow-policy"),
     };
     const handlers = {};
@@ -129,4 +130,23 @@ test("only orange family blocks are visible to clients as Unavailable; other col
     const staff = await f.call("getStudioCalendar", "admin", { date: "2030-01-07" });
     assert.equal(staff.events.length, 4);
     assert.equal(staff.events.filter((event) => event.category === "bill").length, 1);
+});
+
+test("opening on 1h-stale calendar is allowed and creates stale alert; fresh creates none", async () => {
+    const f = fixture();
+    const now = Date.now();
+    const start = Date.parse("2030-01-07T18:00:00Z");
+    f.records.set("studioWorkflow/policy", { ...DEFAULT_POLICY, familyCalendarRequired: true });
+    f.records.set("studioWorkflow/familyBusy", { timeZone: "America/Chicago", syncedAtMillis: now - 3600000, windowStartMillis: now - 86400000, windowEndMillis: start + 86400000, blocks: [] });
+    const result = await f.call("saveStudioOpening", "admin", { date: "2030-01-07", time: "12:00", estimated_hours: 1, audience: "everyone" });
+    assert.equal(result.warnings.length, 1);
+    assert.ok(f.records.has("studioAlerts/stale_calendar"));
+    assert.equal(f.records.get("studioAlerts/stale_calendar").kind, "Opening created");
+
+    const g = fixture();
+    g.records.set("studioWorkflow/policy", { ...DEFAULT_POLICY, familyCalendarRequired: true });
+    g.records.set("studioWorkflow/familyBusy", { timeZone: "America/Chicago", syncedAtMillis: Date.now(), windowStartMillis: now - 86400000, windowEndMillis: start + 86400000, blocks: [] });
+    const fresh = await g.call("saveStudioOpening", "admin", { date: "2030-01-07", time: "12:00", estimated_hours: 1, audience: "everyone" });
+    assert.deepEqual(fresh.warnings, []);
+    assert.ok(!g.records.has("studioAlerts/stale_calendar"));
 });

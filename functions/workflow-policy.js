@@ -1,6 +1,14 @@
 const { DateTime } = require("luxon");
 
 const DEFAULT_POLICY = { timeZone: "America/Chicago", blockedWindows: [], bufferMinutes: 0, familyCalendarRequired: false };
+const STALE_WARN_MS = 15 * 60000;
+const STALE_REJECT_MS = 24 * 3600000;
+function formatCalendarAge(ageMillis) {
+    const minutes = Math.max(0, Math.round(Number(ageMillis) / 60000));
+    if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+    const hours = Math.floor(minutes / 60), rest = minutes % 60;
+    return rest ? `${hours} hour${hours === 1 ? "" : "s"} ${rest} minute${rest === 1 ? "" : "s"}` : `${hours} hour${hours === 1 ? "" : "s"}`;
+}
 const clock = (value) => typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 function validatePolicy(input) {
     if (!input || !DateTime.now().setZone(input.timeZone).isValid) throw new Error("Choose a valid scheduling time zone.");
@@ -26,7 +34,8 @@ function checkSchedule({ date, time, durationMinutes, policy = DEFAULT_POLICY, c
     const end = start.plus({ minutes: durationMinutes });
     const from = start.minus({ minutes: checked.bufferMinutes }).toMillis();
     const until = end.plus({ minutes: checked.bufferMinutes }).toMillis();
-    const reasons = [];
+    const reasons = [], warnings = [];
+    let calendarAgeMillis = null;
     if (start.toMillis() <= now) reasons.push("Choose a future appointment.");
     for (let day = start.minus({ days: 1 }).startOf("day"); day <= end.plus({ days: 1 }).startOf("day"); day = day.plus({ days: 1 })) {
         for (const block of checked.blockedWindows) {
@@ -40,9 +49,18 @@ function checkSchedule({ date, time, durationMinutes, policy = DEFAULT_POLICY, c
         }
     }
     if (checked.familyCalendarRequired) {
-        if (!calendar || calendar.timeZone !== checked.timeZone || !Number.isFinite(calendar.syncedAtMillis) || calendar.syncedAtMillis < now - 15 * 60000 || calendar.syncedAtMillis > now + 60000 || from < calendar.windowStartMillis || until > calendar.windowEndMillis) {
+        if (!calendar || calendar.timeZone !== checked.timeZone || !Number.isFinite(calendar.syncedAtMillis) || calendar.syncedAtMillis > now + 60000 || from < calendar.windowStartMillis || until > calendar.windowEndMillis) {
             reasons.push("Refresh the selected family calendar on your phone before scheduling this time.");
-        } else if ((calendar.blocks || []).some((block) => block.category === "tattoo" && overlaps(from, until, block.startMillis, block.endMillis))) reasons.push("Conflicts with an orange family calendar event (including buffer). Only orange blocks bookings.");
+        } else {
+            calendarAgeMillis = now - calendar.syncedAtMillis;
+            if (calendarAgeMillis > STALE_REJECT_MS) {
+                reasons.push(`Family calendar snapshot is ${formatCalendarAge(calendarAgeMillis)} old (over 24 hours). Refresh the selected family calendar on your phone before scheduling this time.`);
+            } else {
+                // Warn-but-allow (Kyle, Dec 27 2026): stale 15m-24h proceeds; Kyle approves bookings and gets an alert. Orange overlap still rejects at any age.
+                if (calendarAgeMillis > STALE_WARN_MS) warnings.push(`Booked on calendar data ${formatCalendarAge(calendarAgeMillis)} old \u2014 verify no orange conflict.`);
+                if ((calendar.blocks || []).some((block) => block.category === "tattoo" && overlaps(from, until, block.startMillis, block.endMillis))) reasons.push("Conflicts with an orange family calendar event (including buffer). Only orange blocks bookings.");
+            }
+        }
     }
     for (const appointment of appointments) {
         if (appointment.id === ignoreId || !["available", "requested", "approved"].includes(appointment.status)) continue;
@@ -53,7 +71,7 @@ function checkSchedule({ date, time, durationMinutes, policy = DEFAULT_POLICY, c
             if (overlaps(from, until, otherStart.toMillis(), otherStart.plus({ hours: otherHours }).toMillis())) reasons.push("Conflicts with an existing appointment or opening (including buffer).");
         } catch { reasons.push("An existing appointment needs manual schedule review."); }
     }
-    return { allowed: reasons.length === 0, reasons: [...new Set(reasons)], startMillis: start.toMillis(), endMillis: end.toMillis(), timeZone: checked.timeZone };
+    return { allowed: reasons.length === 0, reasons: [...new Set(reasons)], warnings: [...new Set(warnings)], calendarAgeMillis, calendarSyncedAtMillis: calendar?.syncedAtMillis ?? null, startMillis: start.toMillis(), endMillis: end.toMillis(), timeZone: checked.timeZone };
 }
 function reorderSuggestions(inventory, sessions, now = Date.now()) {
     const since = now - 30 * 86400000;
@@ -68,4 +86,4 @@ function reorderSuggestions(inventory, sessions, now = Date.now()) {
             daysRemaining: validStock && used > 0 ? Math.floor(quantity / (used / 30)) : null, usedLast30Days: used };
     });
 }
-module.exports = { DEFAULT_POLICY, validatePolicy, studioStart, checkSchedule, reorderSuggestions };
+module.exports = { DEFAULT_POLICY, STALE_WARN_MS, STALE_REJECT_MS, formatCalendarAge, validatePolicy, studioStart, checkSchedule, reorderSuggestions };

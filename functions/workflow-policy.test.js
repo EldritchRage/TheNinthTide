@@ -20,13 +20,22 @@ test("invalid rules and DST gaps/ambiguities fail closed", () => {
     assert.throws(() => studioStart("2030-11-03", "01:30", "America/Chicago"), /daylight saving/);
     assert.equal(studioStart("2030-01-07", "12:00", "America/Chicago").offset, -360);
 });
-test("family protection rejects stale/out-of-range snapshots and busy overlaps", () => {
+test("family protection warn-but-allows stale snapshots up to 24h, rejects older, and busy overlaps", () => {
     const start = studioStart(proposed.date, proposed.time, "America/Chicago").toMillis();
     const now = start - 86400000;
     const policy = { ...DEFAULT_POLICY, familyCalendarRequired: true };
     const calendar = { timeZone: "America/Chicago", syncedAtMillis: now, windowStartMillis: now, windowEndMillis: start + 86400000, blocks: [] };
-    assert.equal(checkSchedule({ ...proposed, now, policy, calendar }).allowed, true);
-    assert.equal(checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, syncedAtMillis: now - 16 * 60000 } }).allowed, false);
+    const fresh = checkSchedule({ ...proposed, now, policy, calendar });
+    assert.equal(fresh.allowed, true); assert.deepEqual(fresh.warnings, []);
+    const stale = checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, syncedAtMillis: now - 3600000 } });
+    assert.equal(stale.allowed, true);
+    assert.equal(stale.calendarAgeMillis, 3600000);
+    assert.match(stale.warnings[0], /Booked on calendar data 1 hour old .* verify no orange conflict/);
+    const tooStale = checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, syncedAtMillis: now - 25 * 3600000 } });
+    assert.equal(tooStale.allowed, false);
+    assert.match(tooStale.reasons[0], /over 24 hours/);
+    const staleOrange = checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, syncedAtMillis: now - 3600000, blocks: [{ startMillis: start, endMillis: start + 3600000, category: "tattoo" }] } });
+    assert.equal(staleOrange.allowed, false);
     assert.equal(checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, windowEndMillis: start } }).allowed, false);
     assert.equal(checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, blocks: [{ startMillis: start + 1800000, endMillis: start + 7200000, category: "tattoo" }] } }).allowed, false);
     assert.equal(checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, blocks: [{ startMillis: start + 1800000, endMillis: start + 7200000, category: "unknown" }] } }).allowed, true);

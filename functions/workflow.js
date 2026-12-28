@@ -4,6 +4,7 @@ const { getStorage } = require("firebase-admin/storage");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
 const { createMessageNotifier } = require("./message-alert-service");
+const { createStaleCalendarNotifier } = require("./stale-calendar-alert-service");
 const { DEFAULT_POLICY, validatePolicy, studioStart, checkSchedule, reorderSuggestions } = require("./workflow-policy");
 const db = getFirestore();
 const options = { region: "us-central1", maxInstances: 3 };
@@ -45,7 +46,7 @@ exports.getStudioCalendar = callable(async (data, actor) => {
             `${appointment.status === "available" ? "Opening" : appointment.requested_by_name || "Appointment"} · ${appointment.status}`,
             [appointment.description, appointment.client_notes].filter(Boolean).join(" · "), appointment.status === "available" ? "opening" : "tattoo");
     }
-    return { timeZone: policy.timeZone, events: events.sort((a, b) => a.startMillis - b.startMillis), syncedAtMillis: calendar?.syncedAtMillis || null,
+    return { timeZone: policy.timeZone, events: events.sort((a, b) => a.startMillis - b.startMillis), syncedAtMillis: calendar?.syncedAtMillis || null, calendarAgeMillis: staff && calendar?.syncedAtMillis ? Date.now() - calendar.syncedAtMillis : null, calendarStale: !!(staff && calendar?.syncedAtMillis && Date.now() - calendar.syncedAtMillis > 15 * 60000),
         coverage: !policy.familyCalendarRequired || !!(calendar && calendar.windowStartMillis <= start && calendar.windowEndMillis >= end) };
 }, null);
 exports.captureStudioInquiry = onDocumentCreated({ document: "messages/{messageId}", region: "us-central1", maxInstances: 3 }, async (event) => {
@@ -154,17 +155,27 @@ async function scheduleContext(transaction, date) {
     await transaction.get(db.doc("studioWorkflow/scheduleLock"));
     return { policy, calendar: calendar.data(), appointments: appointments.docs.map((item) => ({ id: item.id, ...item.data() })) };
 }
+async function notifyIfStaleCalendar(check, info) {
+    if (!check?.warnings?.length) return null;
+    try {
+        return await createStaleCalendarNotifier({ db, messaging: getMessaging(), timestamp })({
+            ...info, calendarAgeMillis: check.calendarAgeMillis, calendarSyncedAtMillis: check.calendarSyncedAtMillis,
+        });
+    } catch (error) { console.error("Stale-calendar alert failed", error); return null; }
+}
 exports.checkStudioSlot = callable(async (data) => db.runTransaction(async (transaction) =>
     checkSchedule({ ...await scheduleContext(transaction, data.date), date: data.date, time: data.time, durationMinutes: Number(data.durationMinutes), ignoreId: data.appointmentId })
 ));
 
 exports.saveStudioOpening = callable(async (data, actor) => {
     const target = data.id ? db.doc(`appointments/${text(data.id, 150)}`) : db.collection("appointments").doc();
+    let check, kind = "Opening created";
     await db.runTransaction(async (transaction) => {
         const old = await transaction.get(target);
         if (data.id && (!old.exists || old.data().status !== "available")) throw new Error("Only available openings can be edited.");
+        if (old.exists) kind = "Opening updated";
         const durationMinutes = Math.round(Number(data.estimated_hours) * 60);
-        const check = checkSchedule({ ...await scheduleContext(transaction, data.date), date: data.date, time: data.time, durationMinutes, ignoreId: target.id });
+        check = checkSchedule({ ...await scheduleContext(transaction, data.date), date: data.date, time: data.time, durationMinutes, ignoreId: target.id });
         if (!check.allowed) throw new Error(check.reasons.join(" "));
         if (!["everyone", "members_only", "existing_clients"].includes(data.audience)) throw new Error("Choose a valid audience.");
         transaction.set(target, { date: data.date, time: data.time, estimated_hours: durationMinutes / 60, timeZone: check.timeZone,
@@ -172,22 +183,26 @@ exports.saveStudioOpening = callable(async (data, actor) => {
             ...(!old.exists ? { status: "available", ownerId: actor.uid, createdAt: timestamp() } : {}) }, { merge: true });
         transaction.set(db.doc("studioWorkflow/scheduleLock"), { updatedAt: timestamp() });
     });
-    return { id: target.id };
+    await notifyIfStaleCalendar(check, { kind, date: data.date, time: data.time, appointmentId: target.id });
+    return { id: target.id, warnings: check.warnings, calendarAgeMillis: check.calendarAgeMillis };
 }, ["admin", "artist"]);
 
 exports.approveStudioAppointment = callable(async (data) => {
     const target = db.doc(`appointments/${text(data.appointmentId, 150)}`);
+    let check, slot = {};
     await db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(target);
         const appointment = snapshot.data();
         if (!appointment || appointment.status !== "requested") throw new Error("This appointment is not awaiting approval.");
-        const check = checkSchedule({ ...await scheduleContext(transaction, appointment.date), date: appointment.date, time: appointment.time,
+        slot = { date: appointment.date, time: appointment.time };
+        check = checkSchedule({ ...await scheduleContext(transaction, appointment.date), date: appointment.date, time: appointment.time,
             durationMinutes: Math.round(Number(appointment.estimated_hours) * 60), ignoreId: target.id });
         if (!check.allowed) throw new Error(check.reasons.join(" "));
         transaction.update(target, { status: "approved", timeZone: check.timeZone, updatedAt: timestamp() });
         transaction.set(db.doc("studioWorkflow/scheduleLock"), { updatedAt: timestamp() });
     });
-    return { approved: true };
+    await notifyIfStaleCalendar(check, { kind: "Appointment approved", ...slot, appointmentId: target.id });
+    return { approved: true, warnings: check.warnings, calendarAgeMillis: check.calendarAgeMillis };
 }, ["admin", "artist"]);
 
 exports.sendStudioDesign = callable(async (data, actor) => {
@@ -234,6 +249,7 @@ exports.respondStudioDesign = callable(async (data, actor) => {
 exports.scheduleStudioLead = callable(async (data, actor) => {
     const target = leadRef(data.leadId);
     const appointment = db.collection("appointments").doc();
+    let check;
     await db.runTransaction(async (transaction) => {
         const lead = (await transaction.get(target)).data();
         if (!lead || lead.stage !== "ready_to_schedule" || !lead.clientId || !lead.activeDesignId) throw new Error("A linked client must approve the current design before scheduling.");
@@ -243,7 +259,7 @@ exports.scheduleStudioLead = callable(async (data, actor) => {
         if (design?.status !== "approved" || design?.clientId !== lead.clientId || design?.leadId !== target.id) throw new Error("The current design has not been approved by this client.");
         if (!Number.isInteger(lead.quoteCents) || lead.quoteCents < 50) throw new Error("Set the studio quote before scheduling.");
         if (lead.specialConditions && !lead.conditionsReviewed) throw new Error("Review the special conditions before scheduling.");
-        const check = checkSchedule({ ...await scheduleContext(transaction, data.date), date: data.date, time: data.time, durationMinutes: Number(data.durationMinutes) });
+        check = checkSchedule({ ...await scheduleContext(transaction, data.date), date: data.date, time: data.time, durationMinutes: Number(data.durationMinutes) });
         if (!check.allowed) throw new Error(check.reasons.join(" "));
         transaction.create(appointment, { ownerId: lead.clientId, requested_by_name: lead.clientName, date: data.date, time: data.time, timeZone: check.timeZone,
             estimated_hours: Number(data.durationMinutes) / 60, status: "approved", audience: "everyone", studioLeadId: target.id, designApprovalId: lead.activeDesignId,
@@ -251,5 +267,6 @@ exports.scheduleStudioLead = callable(async (data, actor) => {
         transaction.update(target, { stage: "scheduled", appointmentId: appointment.id, updatedAt: timestamp() });
         transaction.set(db.doc("studioWorkflow/scheduleLock"), { updatedAt: timestamp() });
     });
-    return { appointmentId: appointment.id };
+    await notifyIfStaleCalendar(check, { kind: "Appointment booked", date: data.date, time: data.time, appointmentId: appointment.id });
+    return { appointmentId: appointment.id, warnings: check.warnings, calendarAgeMillis: check.calendarAgeMillis };
 });
