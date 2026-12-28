@@ -18,14 +18,14 @@ exports.getStudioCalendar = callable(async (data, actor) => {
     const staff = ["admin", "artist"].includes(actor.profile.role);
     const events = [];
     const add = (from, until, title, detail = "", category = "unknown") => {
-        if (!staff && category === "bill") return;
         if (until > start && from < end) events.push({ startMillis: Math.max(start, from), endMillis: Math.min(end, until), title: staff ? title : "Unavailable", detail: staff ? detail : "", category: staff ? category : "unavailable" });
     };
     const buffer = Number(policy.bufferMinutes || 0) * 60000;
     for (const block of calendar?.blocks || []) {
-        const bill = block.category === "bill";
-        const labels = { bill: "Bill due - does not block bookings", tattoo: "Tattoo", obligation_yellow: "Outside-work obligation", obligation_blue: "Outside-work obligation", unknown: "FamilyWall busy (color unavailable)" };
-        add(block.startMillis - (bill ? 0 : buffer), block.endMillis + (bill ? 0 : buffer), labels[block.category] || labels.unknown, "Private calendar event", block.category || "unknown");
+        const blocking = block.category === "tattoo"; // Kyle rule Dec 27 2026: only orange blocks; every other color is informational.
+        if (!staff && !blocking) continue;
+        const labels = { bill: "Bill due - does not block bookings", tattoo: "Orange - blocks bookings", obligation_yellow: "Yellow - does not block bookings", obligation_blue: "Blue - does not block bookings", unknown: "FamilyWall event (color unavailable) - does not block bookings" };
+        add(block.startMillis - (blocking ? buffer : 0), block.endMillis + (blocking ? buffer : 0), labels[block.category] || labels.unknown, "Private calendar event", block.category || "unknown");
     }
     for (const offset of [-1, 0]) {
         const date = day.plus({ days: offset });

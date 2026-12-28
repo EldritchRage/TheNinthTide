@@ -39,6 +39,8 @@ function fixture() {
         "firebase-functions/v2/firestore": { onDocumentCreated: (_options, handler) => handler },
         "firebase-admin/firestore": { getFirestore: () => db, FieldValue: { serverTimestamp: () => "server-time" }, Timestamp: { fromMillis: (value) => value } },
         "firebase-admin/storage": { getStorage: () => ({ bucket: () => ({ file: () => ({ getMetadata: async () => [{ contentType: "image/png", size: 1000 }] }) }) }) },
+        "firebase-admin/messaging": { getMessaging: () => ({}) },
+        "./message-alert-service": { createMessageNotifier: () => () => Promise.resolve() },
         "./workflow-policy": require("./workflow-policy"),
     };
     const handlers = {};
@@ -94,7 +96,10 @@ test("manual opening creation and requested-appointment approval enforce the sam
 
 test("inquiry capture uses the database creation time rather than a client-forged timestamp", async () => {
     const f = fixture();
-    const event = (created, body) => ({ data: { data: () => ({ ownerId: "client", direction: "inbound", body, createdAt: { toMillis: () => 999999999999999 } }), createTime: { toMillis: () => created } } });
+    const event = (created, body) => ({
+        params: { messageId: `message-${created}` },
+        data: { data: () => ({ ownerId: "client", direction: "inbound", body, createdAt: { toMillis: () => 999999999999999 } }), createTime: { toMillis: () => created } },
+    });
     await f.handlers.captureStudioInquiry(event(1000, "First inquiry"));
     await f.handlers.captureStudioInquiry(event(2000, "Latest inquiry"));
     await f.handlers.captureStudioInquiry(event(1500, "Older delivery"));
@@ -107,7 +112,7 @@ test("inquiry capture uses the database creation time rather than a client-forge
     f.records.set("appointments/private", { date: "2030-01-07", time: "12:00", estimated_hours: 2, status: "approved", requested_by_name: "PRIVATE NAME", description: "PRIVATE DESIGN", client_notes: "PRIVATE NOTE" });
     f.records.set("studioWorkflow/familyBusy", { blocks: [{ startMillis: Date.parse("2030-01-07T15:00:00Z"), endMillis: Date.parse("2030-01-07T16:00:00Z") }] });
     const client = await f.call("getStudioCalendar", "client", { date: "2030-01-07" });
-    assert.equal(client.events.length, 2);
+    assert.equal(client.events.length, 1); // unknown-color family block is informational, hidden from clients
     assert.ok(client.events.every((event) => event.title === "Unavailable" && event.detail === ""));
     assert.ok(!JSON.stringify(client).includes("PRIVATE"));
     const staff = await f.call("getStudioCalendar", "admin", { date: "2030-01-07" });
@@ -115,11 +120,11 @@ test("inquiry capture uses the database creation time rather than a client-forge
     await assert.rejects(f.call("getStudioCalendar", "client", { date: "bad" }));
  });
 
-test("bill events are visible only to staff and client blocks disclose no color categories", async () => {
+test("only orange family blocks are visible to clients as Unavailable; other colors are staff-only and disclose no categories", async () => {
     const f = fixture();
     f.records.set("studioWorkflow/familyBusy", { blocks: ["bill", "tattoo", "obligation_yellow", "obligation_blue"].map((category) => ({ category, startMillis: Date.parse("2030-01-07T15:00:00Z"), endMillis: Date.parse("2030-01-07T16:00:00Z") })) });
     const client = await f.call("getStudioCalendar", "client", { date: "2030-01-07" });
-    assert.equal(client.events.length, 3);
+    assert.equal(client.events.length, 1);
     assert.ok(client.events.every((event) => event.title === "Unavailable" && event.category === "unavailable"));
     const staff = await f.call("getStudioCalendar", "admin", { date: "2030-01-07" });
     assert.equal(staff.events.length, 4);

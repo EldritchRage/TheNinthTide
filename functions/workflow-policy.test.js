@@ -28,7 +28,8 @@ test("family protection rejects stale/out-of-range snapshots and busy overlaps",
     assert.equal(checkSchedule({ ...proposed, now, policy, calendar }).allowed, true);
     assert.equal(checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, syncedAtMillis: now - 16 * 60000 } }).allowed, false);
     assert.equal(checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, windowEndMillis: start } }).allowed, false);
-    assert.equal(checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, blocks: [{ startMillis: start + 1800000, endMillis: start + 7200000 }] } }).allowed, false);
+    assert.equal(checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, blocks: [{ startMillis: start + 1800000, endMillis: start + 7200000, category: "tattoo" }] } }).allowed, false);
+    assert.equal(checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, blocks: [{ startMillis: start + 1800000, endMillis: start + 7200000, category: "unknown" }] } }).allowed, true);
 });
 test("existing reservations/openings block conflicts and malformed appointments require review", () => {
     const existing = { id: "first", date: proposed.date, time: "12:30", estimated_hours: 1, status: "requested" };
@@ -47,11 +48,11 @@ test("supply forecasts use matching recent consumption and do not invent history
     assert.equal(result[1].daysRemaining, null); assert.equal(result[2].needsReview, true);
 });
 
-test("red bills never block but tattoos, obligations, and unknown colors do", () => {
+test("only orange (tattoo category) blocks; bills, obligations, unknown, and missing colors never block", () => {
     const start = studioStart(proposed.date, proposed.time, "America/Chicago").toMillis();
     const now = start - 86400000;
     for (const category of ["bill", "tattoo", "obligation_yellow", "obligation_blue", "unknown", undefined]) {
         const calendar = { timeZone: "America/Chicago", syncedAtMillis: now, windowStartMillis: now, windowEndMillis: start + 86400000, blocks: [{ startMillis: start, endMillis: start + 3600000, category }] };
-        assert.equal(checkSchedule({ ...proposed, now, policy: { ...DEFAULT_POLICY, familyCalendarRequired: true }, calendar }).allowed, category === "bill");
+        assert.equal(checkSchedule({ ...proposed, now, policy: { ...DEFAULT_POLICY, familyCalendarRequired: true }, calendar }).allowed, category !== "tattoo");
     }
 });

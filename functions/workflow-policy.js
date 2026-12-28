@@ -42,7 +42,7 @@ function checkSchedule({ date, time, durationMinutes, policy = DEFAULT_POLICY, c
     if (checked.familyCalendarRequired) {
         if (!calendar || calendar.timeZone !== checked.timeZone || !Number.isFinite(calendar.syncedAtMillis) || calendar.syncedAtMillis < now - 15 * 60000 || calendar.syncedAtMillis > now + 60000 || from < calendar.windowStartMillis || until > calendar.windowEndMillis) {
             reasons.push("Refresh the selected family calendar on your phone before scheduling this time.");
-        } else if ((calendar.blocks || []).some((block) => block.category !== "bill" && overlaps(from, until, block.startMillis, block.endMillis))) reasons.push("Conflicts with family calendar busy time (including buffer).");
+        } else if ((calendar.blocks || []).some((block) => block.category === "tattoo" && overlaps(from, until, block.startMillis, block.endMillis))) reasons.push("Conflicts with an orange family calendar event (including buffer). Only orange blocks bookings.");
     }
     for (const appointment of appointments) {
         if (appointment.id === ignoreId || !["available", "requested", "approved"].includes(appointment.status)) continue;
