@@ -2,6 +2,8 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { getStorage } = require("firebase-admin/storage");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { getMessaging } = require("firebase-admin/messaging");
+const { createMessageNotifier } = require("./message-alert-service");
 const { DEFAULT_POLICY, validatePolicy, studioStart, checkSchedule, reorderSuggestions } = require("./workflow-policy");
 const db = getFirestore();
 const options = { region: "us-central1", maxInstances: 3 };
@@ -59,6 +61,12 @@ exports.captureStudioInquiry = onDocumentCreated({ document: "messages/{messageI
             ...(!existing.exists ? { clientId: message.ownerId, clientName: text(user?.displayName || message.senderName || "App client", 150), contact: text(user?.email, 300), source: "app", summary: text(message.body), stage: "inquiry", quoteCents: 0, specialConditions: "", conditionsReviewed: false, createdAt: timestamp() } : {}),
             lastInboundSummary: text(message.body), lastInboundAtMillis: createdMillis, needsFollowUp: true, updatedAt: timestamp(),
         }, { merge: true });
+    });
+    const notifyMessage = createMessageNotifier({ db, messaging: getMessaging(), timestamp });
+    await notifyMessage({
+        messageId: event.params.messageId, ownerId: message.ownerId,
+        displayName: user?.displayName || message.senderName || "App client",
+        body: message.body, createdMillis: event.data.createTime.toMillis(),
     });
 });
 async function account(request, roles) {
