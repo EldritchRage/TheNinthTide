@@ -28,6 +28,7 @@ export default function StudioWorkflow() {
     const [family, setFamily] = useState(null);
     const [calendars, setCalendars] = useState([]);
     const [calendarId, setCalendarId] = useState("");
+    const [writeCalendarId, setWriteCalendarId] = useState("");
     const [designFile, setDesignFile] = useState(null);
     const [designMessage, setDesignMessage] = useState("");
     const [slot, setSlot] = useState({ date: "", time: "", durationMinutes: 120 });
@@ -160,6 +161,8 @@ export default function StudioWorkflow() {
                 {nativeStudioTools() ? <><Button variant="outline" disabled={busy} onClick={() => run(async () => { const result = await StudioTools.calendars(); setCalendars(result.calendars); if (!result.calendars.length) setNotice("No visible Android calendars found. Check FamilyWall calendar permission and sync first."); })}>Choose Android calendar</Button>
                     {calendars.length > 0 && <div className="flex flex-wrap gap-3"><select aria-label="Family calendar" className={`${selectStyle} max-w-md`} value={calendarId} onChange={(event) => setCalendarId(event.target.value)}><option value="">Select the FamilyWall calendar</option>{calendars.map((calendar) => <option key={calendar.id} value={calendar.id}>{calendar.name}</option>)}</select><Button disabled={busy || !calendarId} onClick={() => run(async () => { const result = await service.syncCalendar(calendarId, policy.timeZone); setNotice(`Saved ${result.count} busy intervals. Calendar protection is now required; refresh again before confirming appointments.`); })}>Sync selected calendar</Button></div>}
                     <Button variant="outline" disabled={busy} onClick={() => run(async () => { await service.refreshSelectedCalendar(policy.timeZone); setNotice("Selected device calendar refreshed, if configured on this phone."); })}>Refresh saved calendar</Button>
+                    <p className="text-sm text-muted-foreground">Booking write-back: approved appointments are also written as "TK client" events to the calendar you pick here (choose the Google Family calendar; FamilyWall calendars are read-only). Pick it once, then test with a booking.</p>
+                    {calendars.length > 0 && <div className="flex flex-wrap gap-3"><select aria-label="Write-back calendar" className={`${selectStyle} max-w-md`} value={writeCalendarId} onChange={(event) => setWriteCalendarId(event.target.value)}><option value="">Select write-back calendar</option>{calendars.filter((calendar) => (calendar.accessLevel || 0) >= 500).map((calendar) => <option key={calendar.id} value={calendar.id}>{calendar.name}{calendar.account ? ` (${calendar.account})` : ""}</option>)}</select><Button disabled={busy || !writeCalendarId} onClick={() => run(async () => { service.setWriteCalendar(writeCalendarId); setNotice("Write-back calendar saved. Approved bookings will now be written there as TK events."); })}>Save write-back calendar</Button></div>}
                 </> : <p className="text-sm">Connect and refresh the calendar from your Android app. The saved busy intervals are then checked on web too. A snapshot older than 15 minutes warns but still allows scheduling (you get a studio alert to verify no TK conflict); older than 24 hours blocks until refreshed.</p>}
             </section>
         </div>}

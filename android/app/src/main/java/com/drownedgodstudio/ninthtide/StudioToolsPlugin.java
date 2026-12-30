@@ -2,6 +2,7 @@ package com.drownedgodstudio.ninthtide;
 
 import android.Manifest;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.CalendarContract;
@@ -17,7 +18,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
-@CapacitorPlugin(name = "StudioTools", permissions = { @Permission(alias = "calendar", strings = { Manifest.permission.READ_CALENDAR }) })
+@CapacitorPlugin(name = "StudioTools", permissions = { @Permission(alias = "calendar", strings = { Manifest.permission.READ_CALENDAR }), @Permission(alias = "calendarWrite", strings = { Manifest.permission.WRITE_CALENDAR, Manifest.permission.READ_CALENDAR }) })
 public class StudioToolsPlugin extends Plugin {
     @PluginMethod
     public void pendingInquiry(PluginCall call) {
@@ -43,9 +44,9 @@ public class StudioToolsPlugin extends Plugin {
     }
     private void listCalendars(PluginCall call) {
         JSArray items = new JSArray();
-        String[] projection = { CalendarContract.Calendars._ID, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME };
+        String[] projection = { CalendarContract.Calendars._ID, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, CalendarContract.Calendars.ACCOUNT_NAME };
         try (Cursor cursor = getContext().getContentResolver().query(CalendarContract.Calendars.CONTENT_URI, projection, CalendarContract.Calendars.VISIBLE + "=1", null, null)) {
-            if (cursor != null) while (cursor.moveToNext()) { JSObject item = new JSObject(); item.put("id", cursor.getString(0)); item.put("name", cursor.getString(1)); items.put(item); }
+            if (cursor != null) while (cursor.moveToNext()) { JSObject item = new JSObject(); item.put("id", cursor.getString(0)); item.put("name", cursor.getString(1)); item.put("accessLevel", cursor.isNull(2) ? 0 : cursor.getInt(2)); item.put("account", cursor.isNull(3) ? "" : cursor.getString(3)); items.put(item); }
             JSObject result = new JSObject(); result.put("calendars", items); call.resolve(result);
         } catch (Exception error) { call.reject("Unable to read Android calendars."); }
     }
@@ -79,6 +80,52 @@ public class StudioToolsPlugin extends Plugin {
             }
             JSObject result = new JSObject(); result.put("blocks", blocks); result.put("timeZone", call.getString("timeZone", "America/Chicago")); result.put("windowStartMillis", start); result.put("windowEndMillis", end); call.resolve(result);
         } catch (Exception error) { call.reject("Calendar sync failed. Your saved busy times have not been cleared."); }
+    }
+    // Kyle Dec 30 2026: write approved bookings to the Google Family calendar so
+    // Shelby/Tricia see them (FamilyWall calendars are read-only on Android).
+    @PluginMethod
+    public void writeCalendarEvent(PluginCall call) {
+        if (getPermissionState("calendarWrite") != PermissionState.GRANTED) { requestPermissionForAlias("calendarWrite", call, "calendarWritePermission"); return; }
+        insertCalendarEvent(call);
+    }
+    @PermissionCallback
+    private void calendarWritePermission(PluginCall call) {
+        if (getPermissionState("calendarWrite") != PermissionState.GRANTED) { call.reject("Calendar write access was not allowed."); return; }
+        insertCalendarEvent(call);
+    }
+    private void insertCalendarEvent(PluginCall call) {
+        String calendarId = call.getString("calendarId", "");
+        String title = call.getString("title", "");
+        long start = call.getLong("startMillis", 0L);
+        long end = call.getLong("endMillis", 0L);
+        if (!calendarId.matches("[0-9]+") || title.isEmpty() || start <= 0 || end <= start) { call.reject("Invalid calendar event."); return; }
+        try (Cursor cal = getContext().getContentResolver().query(CalendarContract.Calendars.CONTENT_URI,
+                new String[] { CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL },
+                CalendarContract.Calendars._ID + "=?", new String[] { calendarId }, null)) {
+            if (cal == null || !cal.moveToFirst()) { call.reject("The selected write calendar is no longer available."); return; }
+            if (cal.getInt(0) < CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR) { call.reject("That calendar is read-only. Choose the Google Family calendar."); return; }
+        } catch (Exception error) { call.reject("Unable to verify the write calendar."); return; }
+        // Dedupe: same calendar, start, and title already present -> do not write twice.
+        try (Cursor existing = getContext().getContentResolver().query(CalendarContract.Events.CONTENT_URI,
+                new String[] { CalendarContract.Events._ID },
+                CalendarContract.Events.CALENDAR_ID + "=? AND " + CalendarContract.Events.DTSTART + "=? AND " + CalendarContract.Events.TITLE + "=? AND " + CalendarContract.Events.DELETED + "=0",
+                new String[] { calendarId, String.valueOf(start), title }, null)) {
+            if (existing != null && existing.moveToFirst()) {
+                JSObject result = new JSObject(); result.put("eventId", existing.getString(0)); result.put("duplicate", true); call.resolve(result); return;
+            }
+        } catch (Exception ignored) { }
+        ContentValues values = new ContentValues();
+        values.put(CalendarContract.Events.CALENDAR_ID, Long.parseLong(calendarId));
+        values.put(CalendarContract.Events.TITLE, title);
+        values.put(CalendarContract.Events.DESCRIPTION, call.getString("description", ""));
+        values.put(CalendarContract.Events.DTSTART, start);
+        values.put(CalendarContract.Events.DTEND, end);
+        values.put(CalendarContract.Events.EVENT_TIMEZONE, call.getString("timeZone", "America/Chicago"));
+        try {
+            Uri uri = getContext().getContentResolver().insert(CalendarContract.Events.CONTENT_URI, values);
+            if (uri == null) { call.reject("Calendar write failed."); return; }
+            JSObject result = new JSObject(); result.put("eventId", uri.getLastPathSegment()); result.put("duplicate", false); call.resolve(result);
+        } catch (Exception error) { call.reject("Calendar write failed: " + error.getMessage()); }
     }
     // Kyle rule Dec 30 2026: FamilyWall sends no member label or event color to Android,
     // so a TK / Totally Kyle marker in the title or description marks a blocking tattoo.

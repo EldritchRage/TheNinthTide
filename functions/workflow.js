@@ -194,7 +194,7 @@ exports.approveStudioAppointment = callable(async (data) => {
         const snapshot = await transaction.get(target);
         const appointment = snapshot.data();
         if (!appointment || appointment.status !== "requested") throw new Error("This appointment is not awaiting approval.");
-        slot = { date: appointment.date, time: appointment.time };
+        slot = { date: appointment.date, time: appointment.time, estimated_hours: appointment.estimated_hours, clientName: appointment.requested_by_name || "" };
         check = checkSchedule({ ...await scheduleContext(transaction, appointment.date), date: appointment.date, time: appointment.time,
             durationMinutes: Math.round(Number(appointment.estimated_hours) * 60), ignoreId: target.id });
         if (!check.allowed) throw new Error(check.reasons.join(" "));
@@ -202,7 +202,7 @@ exports.approveStudioAppointment = callable(async (data) => {
         transaction.set(db.doc("studioWorkflow/scheduleLock"), { updatedAt: timestamp() });
     });
     await notifyIfStaleCalendar(check, { kind: "Appointment approved", ...slot, appointmentId: target.id });
-    return { approved: true, warnings: check.warnings, calendarAgeMillis: check.calendarAgeMillis };
+    return { approved: true, appointmentId: target.id, ...slot, warnings: check.warnings, calendarAgeMillis: check.calendarAgeMillis };
 }, ["admin", "artist"]);
 
 exports.sendStudioDesign = callable(async (data, actor) => {
@@ -235,6 +235,7 @@ exports.respondStudioDesign = callable(async (data, actor) => {
         if (!record || record.clientId !== actor.uid) throw new HttpsError("permission-denied", "This design belongs to another client.");
         const target = leadRef(record.leadId);
         const lead = (await transaction.get(target)).data();
+        bookedClientName = lead?.clientName || "";
         if (lead?.activeDesignId !== design.id || lead?.clientId !== actor.uid) throw new Error("A newer design is available. Review the newest version.");
         if (record.status !== "pending") {
             if (record.status === data.response) return;
@@ -249,7 +250,7 @@ exports.respondStudioDesign = callable(async (data, actor) => {
 exports.scheduleStudioLead = callable(async (data, actor) => {
     const target = leadRef(data.leadId);
     const appointment = db.collection("appointments").doc();
-    let check;
+    let check, bookedClientName = "";
     await db.runTransaction(async (transaction) => {
         const lead = (await transaction.get(target)).data();
         if (!lead || lead.stage !== "ready_to_schedule" || !lead.clientId || !lead.activeDesignId) throw new Error("A linked client must approve the current design before scheduling.");
@@ -268,5 +269,5 @@ exports.scheduleStudioLead = callable(async (data, actor) => {
         transaction.set(db.doc("studioWorkflow/scheduleLock"), { updatedAt: timestamp() });
     });
     await notifyIfStaleCalendar(check, { kind: "Appointment booked", date: data.date, time: data.time, appointmentId: appointment.id });
-    return { appointmentId: appointment.id, warnings: check.warnings, calendarAgeMillis: check.calendarAgeMillis };
+    return { appointmentId: appointment.id, date: data.date, time: data.time, estimated_hours: Number(data.durationMinutes) / 60, clientName: bookedClientName, warnings: check.warnings, calendarAgeMillis: check.calendarAgeMillis };
 });

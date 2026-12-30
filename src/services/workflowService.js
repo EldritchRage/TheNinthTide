@@ -13,9 +13,9 @@ export const workflowService = {
     saveLead: (data) => call("saveStudioLead", data),
     savePolicy: (data) => call("saveStudioPolicy", data),
     checkSlot: (data) => call("checkStudioSlot", data),
-    scheduleLead: (data) => call("scheduleStudioLead", data),
+    scheduleLead: async (data) => { const result = await call("scheduleStudioLead", data); return workflowService.writeBookingToFamilyCalendar(result); },
     saveOpening: async (data) => { await workflowService.refreshSelectedCalendar(); return call("saveStudioOpening", data); },
-    approveAppointment: async (appointmentId) => { await workflowService.refreshSelectedCalendar(); return call("approveStudioAppointment", { appointmentId }); },
+    approveAppointment: async (appointmentId) => { await workflowService.refreshSelectedCalendar(); const result = await call("approveStudioAppointment", { appointmentId }); return workflowService.writeBookingToFamilyCalendar(result); },
     sendDesign: (data) => call("sendStudioDesign", data),
     supplyReview: () => call("getStudioSupplyReview", {}),
     respondDesign: (data) => call("respondStudioDesign", data),
@@ -43,6 +43,28 @@ export const workflowService = {
             await workflowService.syncCalendar(selected, zone);
         }
     },
+    // Kyle Dec 30 2026: mirror approved bookings to the Google Family calendar
+    // (FamilyWall is read-only on Android) so Shelby/Tricia are not blindsided.
+    writeBookingToFamilyCalendar: async (result) => {
+        try {
+            const calendarId = localStorage.getItem(`ninthtide-write-calendar-${auth.currentUser.uid}`);
+            if (!nativeStudioTools() || !calendarId || !result?.date || !result?.time) return { ...result, familyCalendarWritten: false };
+            const start = new Date(`${result.date}T${result.time}`).getTime();
+            const end = start + Math.round(Number(result.estimated_hours || 1) * 3600000);
+            const written = await StudioTools.writeCalendarEvent({
+                calendarId,
+                title: `TK ${result.clientName || "Tattoo appointment"}`.trim(),
+                description: `Booked in The Ninth Tide. Appointment ${result.appointmentId || ""}`.trim(),
+                startMillis: start, endMillis: end, timeZone: "America/Chicago",
+            });
+            return { ...result, familyCalendarWritten: true, familyCalendarDuplicate: Boolean(written.duplicate) };
+        } catch (error) {
+            console.warn("Family calendar write failed", error);
+            return { ...result, familyCalendarWritten: false, familyCalendarError: error?.message || "Calendar write failed." };
+        }
+    },
+    setWriteCalendar: (calendarId) => { if (calendarId) localStorage.setItem(`ninthtide-write-calendar-${auth.currentUser.uid}`, calendarId); else localStorage.removeItem(`ninthtide-write-calendar-${auth.currentUser.uid}`); },
+    getWriteCalendar: () => localStorage.getItem(`ninthtide-write-calendar-${auth.currentUser.uid}`) || "",
     listOffers: async () => (await getDocs(collection(db, "supplyOffers"))).docs.map((item) => ({ id: item.id, ...item.data() })),
     saveOffer: (data) => addDoc(collection(db, "supplyOffers"), { ...data, createdAt: serverTimestamp(), createdBy: auth.currentUser.uid }),
 };
