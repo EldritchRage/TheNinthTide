@@ -56,9 +56,9 @@ function checkSchedule({ date, time, durationMinutes, policy = DEFAULT_POLICY, c
             if (calendarAgeMillis > STALE_REJECT_MS) {
                 reasons.push(`Family calendar snapshot is ${formatCalendarAge(calendarAgeMillis)} old (over 24 hours). Refresh the selected family calendar on your phone before scheduling this time.`);
             } else {
-                // Warn-but-allow (Kyle, Dec 27 2026): stale 15m-24h proceeds; Kyle approves bookings and gets an alert. Orange overlap still rejects at any age.
-                if (calendarAgeMillis > STALE_WARN_MS) warnings.push(`Booked on calendar data ${formatCalendarAge(calendarAgeMillis)} old \u2014 verify no orange conflict.`);
-                if ((calendar.blocks || []).some((block) => block.category === "tattoo" && overlaps(from, until, block.startMillis, block.endMillis))) reasons.push("Conflicts with an orange family calendar event (including buffer). Only orange blocks bookings.");
+                // Warn-but-allow (Kyle, Dec 27 2026): stale 15m-24h proceeds; Kyle approves bookings and gets an alert. TK overlap still rejects at any age.
+                if (calendarAgeMillis > STALE_WARN_MS) warnings.push(`Booked on calendar data ${formatCalendarAge(calendarAgeMillis)} old \u2014 verify no TK conflict.`);
+                if ((calendar.blocks || []).some((block) => block.category === "tattoo" && overlaps(from, until, block.startMillis, block.endMillis))) reasons.push("Conflicts with a TK-marked family calendar event (including buffer). Only TK-marked events block bookings.");
             }
         }
     }

@@ -30,7 +30,7 @@ test("stale booking creates collapsed alert + push; burst updates without re-buz
     const first = await f.notify(info);
     assert.equal(first.pushed, true);
     assert.equal(f.sent.length, 1);
-    assert.match(f.sent[0].notification.body, /Booked on calendar data 1 hour old .* verify no orange conflict/);
+    assert.match(f.sent[0].notification.body, /Booked on calendar data 1 hour old .* verify no TK conflict/);
     const alert = f.records.get("studioAlerts/stale_calendar");
     assert.equal(alert.type, "stale_calendar_booking");
     assert.equal(alert.bookingCount, 1);

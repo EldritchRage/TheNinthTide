@@ -41,4 +41,4 @@ output/
 tmp/
 *.tar.gz
 .firebase/
-NinthTide/
+/NinthTide/

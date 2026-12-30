@@ -8,7 +8,7 @@ function createStaleCalendarNotifier({ db, messaging, timestamp }) {
     return async ({ kind, date, time, appointmentId, calendarAgeMillis, calendarSyncedAtMillis, nowMillis = Date.now() }) => {
         const alertId = "stale_calendar";
         const alert = db.doc(`studioAlerts/${alertId}`);
-        const preview = `Booked on calendar data ${formatCalendarAge(calendarAgeMillis)} old \u2014 verify no orange conflict. ${kind || "Booking"} ${date || ""} ${time || ""}.`.trim().slice(0, 300);
+        const preview = `Booked on calendar data ${formatCalendarAge(calendarAgeMillis)} old \u2014 verify no TK conflict. ${kind || "Booking"} ${date || ""} ${time || ""}.`.trim().slice(0, 300);
 
         let shouldPush = true;
         await db.runTransaction(async (transaction) => {

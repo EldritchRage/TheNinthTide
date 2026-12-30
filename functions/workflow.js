@@ -23,9 +23,9 @@ exports.getStudioCalendar = callable(async (data, actor) => {
     };
     const buffer = Number(policy.bufferMinutes || 0) * 60000;
     for (const block of calendar?.blocks || []) {
-        const blocking = block.category === "tattoo"; // Kyle rule Dec 27 2026: only orange blocks; every other color is informational.
+        const blocking = block.category === "tattoo"; // Kyle rule Dec 30 2026: only TK-marked events block; everything else is informational.
         if (!staff && !blocking) continue;
-        const labels = { bill: "Bill due - does not block bookings", tattoo: "Orange - blocks bookings", obligation_yellow: "Yellow - does not block bookings", obligation_blue: "Blue - does not block bookings", unknown: "FamilyWall event (color unavailable) - does not block bookings" };
+        const labels = { bill: "Bill due - does not block bookings", tattoo: "TK marker - blocks bookings", obligation_yellow: "Yellow - does not block bookings", obligation_blue: "Blue - does not block bookings", unknown: "FamilyWall event (no TK marker) - does not block bookings" };
         add(block.startMillis - (blocking ? buffer : 0), block.endMillis + (blocking ? buffer : 0), labels[block.category] || labels.unknown, "Private calendar event", block.category || "unknown");
     }
     for (const offset of [-1, 0]) {

@@ -30,7 +30,7 @@ test("family protection warn-but-allows stale snapshots up to 24h, rejects older
     const stale = checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, syncedAtMillis: now - 3600000 } });
     assert.equal(stale.allowed, true);
     assert.equal(stale.calendarAgeMillis, 3600000);
-    assert.match(stale.warnings[0], /Booked on calendar data 1 hour old .* verify no orange conflict/);
+    assert.match(stale.warnings[0], /Booked on calendar data 1 hour old .* verify no TK conflict/);
     const tooStale = checkSchedule({ ...proposed, now, policy, calendar: { ...calendar, syncedAtMillis: now - 25 * 3600000 } });
     assert.equal(tooStale.allowed, false);
     assert.match(tooStale.reasons[0], /over 24 hours/);
@@ -57,7 +57,7 @@ test("supply forecasts use matching recent consumption and do not invent history
     assert.equal(result[1].daysRemaining, null); assert.equal(result[2].needsReview, true);
 });
 
-test("only orange (tattoo category) blocks; bills, obligations, unknown, and missing colors never block", () => {
+test("only TK-marked (tattoo category) blocks; bills, obligations, unknown, and missing colors never block", () => {
     const start = studioStart(proposed.date, proposed.time, "America/Chicago").toMillis();
     const now = start - 86400000;
     for (const category of ["bill", "tattoo", "obligation_yellow", "obligation_blue", "unknown", undefined]) {
