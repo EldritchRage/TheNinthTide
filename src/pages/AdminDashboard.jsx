@@ -22,7 +22,7 @@ import AdminCommerce from "./admin/AdminCommerce";
 import AdminParty from "./admin/AdminParty";
 import StudioWorkflow from "./StudioWorkflow";
 import ScheduleCalendar from "@/components/ScheduleCalendar";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import StudioIntelligence from "./admin/StudioIntelligence";
 
 const tabs = [
@@ -40,6 +40,7 @@ const tabs = [
 
 export default function AdminDashboard() {
     const { user } = useAuth();
+    const navigate = useNavigate();
     const [params, setParams] = useSearchParams();
     const activeTab = params.get("tab") || "overview";
     const setActiveTab = (tab) => setParams({ tab });
@@ -99,10 +100,10 @@ export default function AdminDashboard() {
     }
 
     const statCards = [
-        { label: "Total Clients", value: stats.clients, icon: Users, color: "text-primary" },
-        { label: "Appointments", value: stats.appointments, icon: Calendar, color: "text-accent" },
-        { label: "Products", value: stats.products, icon: ShoppingBag, color: "text-primary" },
-        { label: "Unread Messages", value: stats.messages, icon: MessageSquare, color: "text-accent" },
+        { label: "Total Clients", value: stats.clients, icon: Users, color: "text-primary", onClick: () => setActiveTab("clients") },
+        { label: "Appointments", value: stats.appointments, icon: Calendar, color: "text-accent", onClick: () => setActiveTab("appointments") },
+        { label: "Products", value: stats.products, icon: ShoppingBag, color: "text-primary", onClick: () => setActiveTab("products") },
+        { label: "Unread Messages", value: stats.messages, icon: MessageSquare, color: "text-accent", onClick: () => navigate("/messages") },
     ];
 
     return (
@@ -135,13 +136,13 @@ export default function AdminDashboard() {
                 {activeTab === "overview" && (
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                         {statCards.map((stat, i) => (
-                            <div key={i} className="bg-card border border-border rounded-xl p-5">
+                            <button key={i} type="button" onClick={stat.onClick} aria-label={`Open ${stat.label}`} className="bg-card border border-border rounded-xl p-5 text-left transition-all hover:border-accent/40 hover:bg-accent/5 cursor-pointer">
                                 <div className={`p-2.5 rounded-lg bg-muted/50 border border-border w-fit mb-3`}>
                                     <stat.icon className={`w-4 h-4 ${stat.color}`} />
                                 </div>
                                 <p className="font-heading text-3xl text-foreground">{stat.value}</p>
                                 <p className="text-xs text-muted-foreground mt-1">{stat.label}</p>
-                            </div>
+                            </button>
                         ))}
                     </div>
                 )}

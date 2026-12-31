@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { dataService as base44 } from "@/services/dataService";
-import { ChevronDown, Loader2, Users, Mail, Phone, Cake, Ban, Crown, Gift, ShieldOff } from "lucide-react";
+import { ChevronDown, Loader2, Users, Mail, Phone, Cake, Ban, Crown, Gift, ShieldOff, Trash2 } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import { formatCalendarDate } from "@/lib/date";
 import { commerceService } from "@/services/commerceService";
@@ -63,6 +63,13 @@ export default function AdminClients() {
         if (!window.confirm(`Permanently ban ${client.first_name} ${client.last_name}?`)) return;
         const reason = window.prompt("Reason shown to the client (optional):") || "";
         run(`ban-${client.ownerId}`, () => commerceService.setClientBan({ uid: client.ownerId, mode: "permanent", reason }), "Permanent ban applied.");
+    };
+
+    const deleteAccount = (client) => {
+        const name = `${client.first_name || ""} ${client.last_name || ""}`.trim() || "this client";
+        if (!window.confirm(`Permanently delete ${name}'s account? Their login, profile, and membership record will be removed. This cannot be undone.`)) return;
+        if (!window.confirm(`Are you absolutely sure? Delete ${name} for good?`)) return;
+        run(`delete-${client.ownerId}`, () => commerceService.deleteClientAccount(client.ownerId), "Client account deleted.");
     };
 
     if (loading) {
@@ -143,6 +150,7 @@ export default function AdminClients() {
                                     <Button size="sm" variant="outline" className="gap-2" disabled={busy} onClick={() => temporaryBan(client)}><Ban className="w-4 h-4" /> Temporary Ban</Button>
                                     <Button size="sm" variant="outline" className="text-destructive hover:text-destructive gap-2" disabled={busy} onClick={() => permanentBan(client)}><Ban className="w-4 h-4" /> Permanent Ban</Button>
                                     {accounts[client.ownerId]?.banType && accounts[client.ownerId]?.banType !== "none" && <Button size="sm" variant="outline" className="gap-2" disabled={busy} onClick={() => run(`ban-${client.ownerId}`, () => commerceService.setClientBan({ uid: client.ownerId, mode: "none" }), "Ban removed.")}><ShieldOff className="w-4 h-4" /> Remove Ban</Button>}
+                                    <Button size="sm" variant="outline" className="text-destructive hover:text-destructive gap-2" disabled={busy} onClick={() => deleteAccount(client)}><Trash2 className="w-4 h-4" /> Delete Account</Button>
                                 </div>
                                 <p className="text-xs text-muted-foreground mt-2">Membership: {memberships[client.ownerId]?.status || "none"} · Ban: {accounts[client.ownerId]?.banType || "none"}</p>
                             </div>

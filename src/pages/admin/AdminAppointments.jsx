@@ -3,7 +3,7 @@ import { workflowService } from "@/services/workflowService";
 import { dataService as base44 } from "@/services/dataService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Check, X, Clock, Loader2, Hourglass, CheckCircle2, XCircle } from "lucide-react";
+import { Check, X, Clock, Loader2, Hourglass, CheckCircle2, XCircle, Trash2 } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import CompleteTattooDialog from "@/components/studio-intelligence/CompleteTattooDialog";
 import ConsentReviewDialog from "@/components/ConsentReviewDialog";
@@ -64,6 +64,20 @@ export default function AdminAppointments() {
             await fetchAppointments();
         } catch (reason) {
             setError(reason.message || "Unable to cancel the appointment.");
+        } finally {
+            setCancellingId("");
+        }
+    };
+
+    const handleDelete = async (apt) => {
+        if (!window.confirm(`Permanently delete this ${apt.status} appointment? This cannot be undone.`)) return;
+        setCancellingId(apt.id);
+        setError("");
+        try {
+            await base44.entities.Appointment.delete(apt.id);
+            await fetchAppointments();
+        } catch (reason) {
+            setError(reason.message || "Unable to delete the appointment.");
         } finally {
             setCancellingId("");
         }
@@ -164,6 +178,10 @@ export default function AdminAppointments() {
                                         {cancellingId === apt.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <XCircle className="w-3 h-3" />} Cancel Appointment
                                     </Button>
                                 )}
+                                {["cancelled", "declined"].includes(apt.status) && (
+                                    <Button size="sm" variant="outline" disabled={cancellingId === apt.id} onClick={() => handleDelete(apt)} className="gap-1 h-8 px-3 text-destructive hover:text-destructive">
+                                        {cancellingId === apt.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />} Delete
+                                    </Button>)}
                                 {["approved", "completed"].includes(apt.status) && !isSettledPayment(apt) && (
                                     <div className="flex items-center gap-1.5">
                                         <span className="text-xs text-muted-foreground">$</span>

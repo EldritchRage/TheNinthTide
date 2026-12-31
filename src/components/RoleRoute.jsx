@@ -3,5 +3,7 @@ import { useAuth } from "@/lib/AuthContext";
 
 export default function RoleRoute({ allowedRoles }) {
     const { role } = useAuth();
-    return allowedRoles.includes(role) ? <Outlet /> : <Navigate to="/" replace />;
+    if (allowedRoles.includes(role)) return <Outlet />;
+    const staff = role === "admin" || role === "artist";
+    return <Navigate to={staff ? "/admin" : "/"} replace />;
 }

@@ -80,12 +80,12 @@ export default function Dashboard() {
             <div className="mb-8 animate-fade-in">
                 <div className="flex items-center gap-2 mb-2">
                     <div className="w-8 h-px bg-accent/50" />
-                    <span className="text-xs tracking-[0.25em] uppercase text-accent/70">Portal</span>
+                    <span className="text-xs tracking-[0.25em] uppercase text-accent/70">The Ninth Tide</span>
                 </div>
                 <h1 className="font-heading text-3xl md:text-4xl font-medium tracking-tight">
-                    Welcome Back{firstName ? `, ${firstName}` : ""}
+                    Welcome to the deep{firstName ? `, ${firstName}` : ""}
                 </h1>
-                <p className="mt-2 text-muted-foreground text-sm md:text-base">Your studio journey at a glance.</p>
+                <p className="mt-2 text-muted-foreground text-sm md:text-base">Your appointments, offerings, and messages — gathered below the surface.</p>
             </div>
 
             {!hasConsent && (

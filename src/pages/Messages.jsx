@@ -161,9 +161,9 @@ function StudioInbox({ user }) {
 
     return (
         <div className="bg-card border border-border rounded-xl overflow-hidden min-h-[60vh]">
-            <aside aria-label="Client inbox" className={`${selectedClientId ? "hidden" : ""} max-h-[70dvh] overflow-y-auto`}>
+            <aside aria-label="Client conversations" className={`${selectedClientId ? "hidden" : ""} max-h-[70dvh] overflow-y-auto`}>
                 <div className="px-4 py-3 border-b border-border">
-                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Client inbox</p>
+                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Client conversations</p>
                 </div>
                 {loading && <Loader2 className="w-5 h-5 animate-spin mx-auto mt-8" />}
                 {!loading && !conversations.length && <p className="p-5 text-sm text-muted-foreground">No client messages yet.</p>}
@@ -232,8 +232,8 @@ export default function Messages() {
     return (
         <div className={`${viewingThread ? "p-4" : "p-6"} md:p-10 max-w-6xl mx-auto`}>
             {!viewingThread && <PageHeader
-                accent={staffView ? "Studio inbox" : "Private channel"}
-                title="Messages"
+                accent={staffView ? "Artist" : "Private channel"}
+                title={staffView ? "Studio Inbox" : "Messages"}
                 subtitle={staffView ? "Read and reply to client conversations." : "Talk directly with the studio."}
             />}
             {staffView ? <StudioInbox user={user} /> : <ClientMessages user={user} />}

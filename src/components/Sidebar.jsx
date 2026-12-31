@@ -19,7 +19,7 @@ import StudioAlertLink from "./StudioAlertLink";
 import { useAuth } from "@/lib/AuthContext";
 import { subscribeToClientThread, subscribeToStudioInbox } from "@/services/messagingService";
 
-const navItems = [
+const clientNavItems = [
     { to: "/", label: "Dashboard", icon: LayoutDashboard },
     { to: "/appointments", label: "Appointments", icon: Calendar },
     { to: "/galleries", label: "Client Galleries", icon: Images },
@@ -34,6 +34,14 @@ const navItems = [
 export default function Sidebar({ open, onClose }) {
     const navigate = useNavigate();
     const { logout, role, user } = useAuth();
+    const isStaff = role === "admin" || role === "artist";
+    const navItems = isStaff
+        ? [
+            { to: "/admin", label: "Artist Dashboard", icon: Shield },
+            { to: "/messages", label: "Studio Inbox", icon: MessageSquare },
+            { to: "/settings", label: "Settings", icon: Settings },
+        ]
+        : clientNavItems;
     const [unreadMessages, setUnreadMessages] = useState(0);
 
     useEffect(() => {
@@ -112,19 +120,6 @@ export default function Sidebar({ open, onClose }) {
 
                 <div className="px-3 py-4 border-t border-sidebar-border space-y-0.5">
                     {role === "admin" && <StudioAlertLink user={user} onClose={onClose} />}
-                    {(role === "admin" || role === "artist") && <NavLink
-                        to="/admin"
-                        onClick={onClose}
-                        className={({ isActive }) =>
-                            `flex items-center gap-3 px-4 py-3 rounded-lg text-sm transition-all ${isActive
-                                ? "bg-accent/10 text-accent"
-                                : "text-sidebar-foreground hover:bg-sidebar-accent"
-                            }`
-                        }
-                    >
-                        <Shield className="w-[18px] h-[18px] shrink-0" />
-                        <span className="font-medium tracking-wide">Artist Dashboard</span>
-                    </NavLink>}
                     <button
                         onClick={handleLogout}
                         className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm text-muted-foreground hover:text-destructive hover:bg-destructive/5 transition-all"

@@ -3,6 +3,7 @@ const { defineSecret } = require("firebase-functions/params");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { getStorage } = require("firebase-admin/storage");
+const { getAuth } = require("firebase-admin/auth");
 const { createHash } = require("node:crypto");
 const Stripe = require("stripe");
 const { refundUpdates, refundPatch } = require("./refunds");
@@ -626,6 +627,31 @@ exports.setClientBan = onCall({ region: REGION }, async (request) => {
     }
     await target.ref.set(update, { merge: true });
     return { mode };
+});
+
+exports.deleteClientAccount = onCall({ region: REGION }, async (request) => {
+    const adminUser = await requireAdmin(request);
+    const uid = String(request.data?.uid || "");
+    if (!uid) throw new HttpsError("invalid-argument", "Client uid is required.");
+    if (uid === adminUser.uid) throw new HttpsError("permission-denied", "You cannot delete your own admin account.");
+    const target = await db.doc(`users/${uid}`).get();
+    if (!target.exists || target.data().role !== "client") {
+        throw new HttpsError("not-found", "Client account not found.");
+    }
+    // Remove profile/membership records keyed to this client. Appointment and
+    // message history is retained for studio records but orphaned from login.
+    const batch = db.batch();
+    const profiles = await db.collection("clientProfiles").where("ownerId", "==", uid).get();
+    profiles.forEach((doc) => batch.delete(doc.ref));
+    batch.delete(db.doc(`memberships/${uid}`));
+    batch.delete(target.ref);
+    await batch.commit();
+    try {
+        await getAuth().deleteUser(uid);
+    } catch (error) {
+        if (error?.code !== "auth/user-not-found") throw error;
+    }
+    return { deleted: true, uid };
 });
 
 exports.createCustomerPortal = onCall({ region: REGION, secrets: [stripeSecretKey] }, async (request) => {

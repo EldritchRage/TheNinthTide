@@ -20,6 +20,7 @@ export const commerceService = {
     adminCancelMembership: (uid) => call("adminCancelMembership", { uid }),
     adminGiftMembership: (uid) => call("adminGiftMembership", { uid }),
     setClientBan: (data) => call("setClientBan", data),
+    deleteClientAccount: (uid) => call("deleteClientAccount", { uid }),
 };
 
 export function redirectToCheckout(result) {

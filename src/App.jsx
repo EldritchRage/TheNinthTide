@@ -29,7 +29,7 @@ import StudioAlerts from '@/pages/StudioAlerts';
 import NativeInquiryIntake from '@/components/NativeInquiryIntake';
 
 const AuthenticatedApp = () => {
-    const { isLoadingAuth } = useAuth();
+    const { isLoadingAuth, role } = useAuth();
 
     // Show loading spinner while checking app public settings or auth
     if (isLoadingAuth) {
@@ -48,21 +48,25 @@ const AuthenticatedApp = () => {
             <Route element={<ProtectedRoute />}>
                 <Route path="/onboarding" element={<Onboarding />} />
                 <Route element={<Layout />}>
-                    <Route path="/" element={<Dashboard />} />
-                    <Route path="/appointments" element={<Appointments />} />
-                    <Route path="/galleries" element={<Galleries />} />
-                    <Route path="/membership" element={<Membership />} />
-                    <Route path="/tattoo-party" element={<TattooParty />} />
-                    <Route path="/merch" element={<Merch />} />
+                    <Route path="/" element={role === "admin" || role === "artist" ? <Navigate to="/admin" replace /> : <Dashboard />} />
+                    <Route element={<RoleRoute allowedRoles={["client"]} />}>
+                        <Route path="/appointments" element={<Appointments />} />
+                        <Route path="/galleries" element={<Galleries />} />
+                        <Route path="/membership" element={<Membership />} />
+                        <Route path="/tattoo-party" element={<TattooParty />} />
+                        <Route path="/merch" element={<Merch />} />
+                        <Route path="/profile" element={<Profile />} />
+                    </Route>
                     <Route path="/messages" element={<Messages />} />
-                    <Route path="/profile" element={<Profile />} />
                     <Route path="/settings" element={<Settings />} />
                     <Route element={<RoleRoute allowedRoles={["admin"]} />}>
                         <Route path="/studio-alerts" element={<StudioAlerts />} />
                         <Route path="/studio-workflow" element={<Navigate to="/admin?tab=intelligence" replace />} />
                     </Route>
-                    <Route path="/consent" element={<ConsentForm />} />
-                    <Route path="/aftercare" element={<Aftercare />} />
+                    <Route element={<RoleRoute allowedRoles={["client"]} />}>
+                        <Route path="/consent" element={<ConsentForm />} />
+                        <Route path="/aftercare" element={<Aftercare />} />
+                    </Route>
                     <Route element={<RoleRoute allowedRoles={["admin", "artist"]} />}>
                         <Route path="/admin" element={<AdminDashboard />} />
                     </Route>
