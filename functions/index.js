@@ -26,7 +26,7 @@ const ALLOWED_RETURN_HOSTS = new Set([
     "the-ninth-tide-app.firebaseapp.com",
     "theninthtide.com",
     "www.theninthtide.com",
-    // TODO: add exact <project>.pages.dev hostname once Cloudflare Pages project exists, then redeploy functions.
+    "theninthtide.pages.dev",
 ]);
 
 function stripeClient() {

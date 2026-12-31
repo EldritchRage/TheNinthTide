@@ -56,12 +56,6 @@ export default function Layout() {
                     <span className="font-heading text-lg tracking-[0.15em]">DROWNED GOD</span>
                     <div className="w-9" />
                 </div>
-                {import.meta.env.VITE_PRIVATE_BETA === "true" && (
-                    <div role="note" className="border-b border-accent/30 bg-accent/10 px-6 py-3 text-sm text-foreground">
-                        <strong>Private beta.</strong> Use sample details and placeholder images. Do not upload real identification or medical information.
-                        {import.meta.env.VITE_PAYMENT_MODE === "test" && " Payments use Stripe test mode. Use test cards only."}
-                    </div>
-                )}
                 <Outlet />
             </main>
         </div>

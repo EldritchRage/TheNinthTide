@@ -109,7 +109,6 @@ export default function Settings() {
                     <p className="text-xs text-muted-foreground leading-relaxed">
                         The studio uses Firebase to store account and service information and Stripe to process payments.
                         Contact the studio through Messages to request access to or deletion of your data.
-                        During beta, use sample information and placeholder images instead of real medical details or identification.
                     </p>
                 </div>
 
