@@ -42,7 +42,13 @@ export async function connectAdminPush(uid, navigate, requestPermission = false)
         }
     }));
     handles.push(await PushNotifications.addListener("registrationError", () => rejectRegistration(new Error("Android could not register for notifications. Please try again."))));
-    handles.push(await PushNotifications.addListener("pushNotificationActionPerformed", () => navigate("/studio-alerts")));
+    handles.push(await PushNotifications.addListener("pushNotificationActionPerformed", (event) => {
+        // Follow the route the push payload names (e.g. /messages for a client
+        // message), limited to in-app staff destinations.
+        const route = event?.notification?.data?.route;
+        const allowed = typeof route === "string" && ["/messages", "/studio-alerts", "/admin"].some((prefix) => route === prefix || route.startsWith(`${prefix}?`));
+        navigate(allowed ? route : "/studio-alerts");
+    }));
     await PushNotifications.createChannel({ id: "studio-accounts", name: "New studio accounts", description: "New Ninth Tide account alerts", importance: 4, visibility: 0 });
     try {
         await PushNotifications.register();

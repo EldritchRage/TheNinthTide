@@ -4,11 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { User, Share2, HeartPulse, Phone, Palette, Loader2, Save, Pencil } from "lucide-react";
+import { User, Share2, HeartPulse, Phone, Palette, Loader2, Save, Pencil, Sparkles } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import { useAuth } from "@/lib/AuthContext";
 import ImageUploader from "@/components/ImageUploader";
 import { formatCalendarDate } from "@/lib/date";
+import { coverageGoalOptions, flashOptions, hasTattooPersonality, labelFor, labelsFor, meaningOptions, tattooStyleOptions } from "@/lib/tattooPersonality";
 
 const shirtSizes = ["XS", "S", "M", "L", "XL", "2XL", "3XL"];
 
@@ -46,6 +47,34 @@ function EditField({ label, value, onChange, type = "text", textarea = false }) 
     );
 }
 
+function Chip({ selected, onClick, children }) {
+    return (
+        <button
+            type="button"
+            aria-pressed={selected}
+            onClick={onClick}
+            className={`px-4 py-2 rounded-lg border text-sm font-medium transition-all ${selected ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:border-muted-foreground/30"}`}
+        >
+            {children}
+        </button>
+    );
+}
+
+function ChipField({ label, options, isSelected, onToggle }) {
+    return (
+        <div>
+            <p className="text-xs uppercase tracking-wider text-muted-foreground mb-2">{label}</p>
+            <div className="flex flex-wrap gap-2">
+                {options.map((option) => (
+                    <Chip key={option.value} selected={isSelected(option.value)} onClick={() => onToggle(option.value)}>
+                        {option.label}
+                    </Chip>
+                ))}
+            </div>
+        </div>
+    );
+}
+
 export default function Profile() {
     const { user } = useAuth();
     const [loading, setLoading] = useState(true);
@@ -72,6 +101,11 @@ export default function Profile() {
     }, [user.uid]);
 
     const update = (field, value) => setFormData((prev) => ({ ...prev, [field]: value }));
+
+    const toggleListValue = (field, value) => {
+        const current = Array.isArray(formData[field]) ? formData[field] : [];
+        update(field, current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
+    };
 
     const handleSave = async () => {
         setSaving(true);
@@ -295,6 +329,59 @@ export default function Profile() {
                             )}
                         </div>
                     </div>
+                </Section>
+
+                <Section icon={Sparkles} title="Tattoo Personality">
+                    <p className="text-sm text-muted-foreground mb-5">
+                        Optional. Tell the studio what you love so pieces can be planned around your style.
+                        Only you and Drowned God Studio can see this.
+                    </p>
+                    {editing ? (
+                        <div className="space-y-5">
+                            <ChipField
+                                label="Preferred Styles (pick any)"
+                                options={tattooStyleOptions}
+                                isSelected={(value) => Array.isArray(d.tattoo_styles) && d.tattoo_styles.includes(value)}
+                                onToggle={(value) => toggleListValue("tattoo_styles", value)}
+                            />
+                            <EditField label="Other Styles You Love" value={d.tattoo_styles_other} onChange={(v) => update("tattoo_styles_other", v)} />
+                            <ChipField
+                                label="Coverage Goals (pick any)"
+                                options={coverageGoalOptions}
+                                isSelected={(value) => Array.isArray(d.coverage_goals) && d.coverage_goals.includes(value)}
+                                onToggle={(value) => toggleListValue("coverage_goals", value)}
+                            />
+                            <ChipField
+                                label="Open to Random Flash?"
+                                options={flashOptions}
+                                isSelected={(value) => d.open_to_flash === value}
+                                onToggle={(value) => update("open_to_flash", d.open_to_flash === value ? "" : value)}
+                            />
+                            <ChipField
+                                label="Does a Tattoo Need Meaning?"
+                                options={meaningOptions}
+                                isSelected={(value) => d.tattoo_meaning === value}
+                                onToggle={(value) => update("tattoo_meaning", d.tattoo_meaning === value ? "" : value)}
+                            />
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <EditField label="Favorite Placements" value={d.favorite_placements} onChange={(v) => update("favorite_placements", v)} />
+                                <EditField label="Placements to Avoid" value={d.avoid_placements} onChange={(v) => update("avoid_placements", v)} />
+                            </div>
+                        </div>
+                    ) : hasTattooPersonality(d) ? (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <DisplayField label="Preferred Styles" value={[...labelsFor(tattooStyleOptions, d.tattoo_styles), d.tattoo_styles_other].filter(Boolean).join(", ")} />
+                            <DisplayField label="Coverage Goals" value={labelsFor(coverageGoalOptions, d.coverage_goals).join(", ")} />
+                            <DisplayField label="Open to Random Flash" value={labelFor(flashOptions, d.open_to_flash)} />
+                            <DisplayField label="Meaning" value={labelFor(meaningOptions, d.tattoo_meaning)} />
+                            <DisplayField label="Favorite Placements" value={d.favorite_placements} />
+                            <DisplayField label="Placements to Avoid" value={d.avoid_placements} />
+                        </div>
+                    ) : (
+                        <p className="text-sm text-muted-foreground">
+                            Not filled out yet. Tap Edit Profile to add your styles, coverage goals, and flash preferences.
+                        </p>
+                    )}
                 </Section>
             </div>
         </div>
