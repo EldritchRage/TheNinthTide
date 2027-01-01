@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, Calendar, Check, MessageCircle, User } from "lucide-react";
+import { Bell, Calendar, Check, Crown, MessageCircle, ShoppingBag, User } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import PageHeader from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -8,13 +8,20 @@ import { markStudioAlertRead, subscribeStudioAlerts } from "@/services/studioAle
 
 // Where each alert type takes the artist when clicked. Message alerts open
 // that client's thread, new-account alerts open that client's profile in the
-// admin clients tab, and stale-calendar alerts open appointments.
+// admin clients tab, membership purchases open that client's profile, and
+// stale-calendar alerts open appointments.
 function alertTarget(alert) {
     if (alert.type === "client_message" && alert.accountId) {
         return { to: `/messages?client=${encodeURIComponent(alert.accountId)}`, label: "Open conversation", icon: MessageCircle };
     }
     if (alert.type === "account_created" && alert.accountId) {
         return { to: `/admin?tab=clients&client=${encodeURIComponent(alert.accountId)}`, label: "View client profile", icon: User };
+    }
+    if (["membership_purchased", "membership_renewed"].includes(alert.type) && alert.accountId) {
+        return { to: `/admin?tab=clients&client=${encodeURIComponent(alert.accountId)}`, label: "View client profile", icon: Crown };
+    }
+    if (alert.type === "merch_order_paid") {
+        return { to: "/admin?tab=commerce", label: "View orders", icon: ShoppingBag };
     }
     if (alert.type === "stale_calendar_booking") {
         return { to: "/admin?tab=appointments", label: "View appointments", icon: Calendar };
@@ -36,7 +43,7 @@ export default function StudioAlerts() {
     };
 
     return <div className="p-6 md:p-10 max-w-3xl mx-auto">
-        <PageHeader accent="Studio" title="Studio alerts" subtitle="New accounts, client messages, and booking alerts for studio admins. Showing the latest 50 alerts." />
+        <PageHeader accent="Studio" title="Studio alerts" subtitle="New accounts, client messages, membership purchases and renewals, merch orders, and booking alerts for studio admins. Showing the latest 50 alerts." />
         {error && <p role="alert" className="text-destructive mb-4">{error}</p>}
         {loading && <p>Loading alerts…</p>}
         {!loading && !alerts.length && <p className="text-muted-foreground">No studio alerts yet.</p>}

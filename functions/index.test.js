@@ -8,7 +8,8 @@ const Stripe = require("stripe");
 // Signature verification uses the real Stripe SDK; no requests leave this suite.
 function fixture() {
     const records = new Map(Object.entries({
-        "users/client": { role: "client", stripeCustomerId: "cus_client" },
+        "users/client": { role: "client", displayName: "Casey Client", stripeCustomerId: "cus_client" },
+        "adminPushTokens/admin-device": { ownerId: "admin", token: "token-admin" },
         "users/artist": { role: "artist" },
         "users/admin": { role: "admin" },
         "users/banned": { role: "client", banType: "permanent" },
@@ -18,7 +19,7 @@ function fixture() {
         "products/shirt": { name: "Shirt", price: 25, stripePriceId: "price_shirt" },
         "commerce/membership": { stripePriceId: "price_membership", priceCents: 3000 },
         "memberships/client": { ownerId: "client", status: "active" },
-        "orders/order": { ownerId: "client", status: "checkout_pending", stripeCheckoutSessionId: "cs_payment" },
+        "orders/order": { ownerId: "client", status: "checkout_pending", stripeCheckoutSessionId: "cs_payment", items: [{ name: "Shirt", quantity: 2 }] },
         "partyContributions/contribution": { ownerId: "client", status: "checkout_pending", stripeCheckoutSessionId: "cs_payment" },
         "consentForms/signed": { ownerId: "client", appointmentId: "appointment", status: "signed", signedSnapshotSha256: "snapshot-hash" },
         "consentForms/draft": { ownerId: "client", appointmentId: "appointment", status: "draft" },
@@ -31,6 +32,8 @@ function fixture() {
         get: async () => snapshot(path),
         set: async (data, options) => records.set(path, options?.merge ? { ...records.get(path), ...data } : data),
         update: async (data) => { assert.ok(records.has(path)); records.set(path, { ...records.get(path), ...data }); },
+        create: async (data) => { if (records.has(path)) throw { code: 6 }; records.set(path, data); },
+        delete: async () => records.delete(path),
     });
     const db = {
         doc,
@@ -42,7 +45,7 @@ function fixture() {
                 limit: () => query,
                 get: async () => {
                     const docs = [...records].filter(([path, value]) => path.startsWith(`${name}/`) && filters.every(([field, expected]) => value[field] === expected))
-                        .map(([path]) => ({ ...snapshot(path), id: path.split("/").at(-1) }));
+                        .map(([path]) => ({ ...snapshot(path), id: path.split("/").at(-1), ref: doc(path) }));
                     return { docs, empty: docs.length === 0 };
                 },
             };
@@ -67,6 +70,7 @@ function fixture() {
     const secret = "unit-test-webhook-secret";
     const realStripe = new Stripe("unit-test-key");
     const created = [];
+    const sentPushes = [];
     const refundRows = [];
     const charge = { id: "ch_payment", payment_intent: "pi_payment", paid: true, amount: 25000, amount_captured: 25000, currency: "usd" };
     const stripe = {
@@ -91,6 +95,9 @@ function fixture() {
         "firebase-admin/app": { initializeApp() {} },
         "firebase-admin/firestore": { getFirestore: () => db, FieldValue: { serverTimestamp: () => "server-time" }, Timestamp: { fromMillis: (value) => value, fromDate: (value) => value } },
         "firebase-admin/storage": { getStorage: () => ({}) },
+        "firebase-admin/auth": { getAuth: () => ({ deleteUser: async () => {} }) },
+        "firebase-admin/messaging": { getMessaging: () => ({ sendEachForMulticast: async (message) => { sentPushes.push(message); return { responses: message.tokens.map(() => ({ success: true })) }; } }) },
+        "./purchase-alert-service": require("./purchase-alert-service"),
         stripe: function () { return stripe; },
         "node:crypto": require("node:crypto"),
         "./refunds": require("./refunds"),
@@ -110,7 +117,7 @@ function fixture() {
         id: `evt_${++counter}`, type,
         data: { object: { id: "cs_payment", payment_status: "paid", amount_total: 25000, customer: "cus_client", payment_intent: "pi_payment", metadata: { firebaseUid: "client", checkoutType, orderId: "order", appointmentId: "appointment", contributionId: "contribution" }, ...extra } },
     });
-    return { records, handlers, call, webhook, event, created, stripe, refundRows, charge };
+    return { records, handlers, call, webhook, event, created, stripe, refundRows, charge, sentPushes };
 }
 
 test("refunds synchronize cumulative partial and full totals for all one-time flows", async () => {
@@ -294,4 +301,66 @@ test("staff consent review is signed separately, immutable, and unavailable to c
     assert.equal(f.records.get("consentReviews/signed").reviewerId, "artist");
     assert.equal(JSON.stringify(f.records.get("consentForms/signed")), original);
     await assert.rejects(f.handlers.reviewConsent(f.call("artist", data)), { code: "already-exists" });
+});
+
+test("paid membership purchase alerts the studio exactly once across checkout and first invoice", async () => {
+    const f = fixture();
+    const checkout = f.event("checkout.session.completed", "membership", {
+        amount_total: 3000, subscription: "sub_client", invoice: "in_first",
+        metadata: { firebaseUid: "client", checkoutType: "membership" },
+    });
+    await f.webhook(checkout);
+    const alert = f.records.get("studioAlerts/membership_in_first");
+    assert.equal(alert.type, "membership_purchased");
+    assert.equal(alert.accountId, "client");
+    assert.equal(alert.preview, "$30/month membership");
+    assert.equal(alert.pushStatus, "sent");
+    assert.equal(f.sentPushes.length, 1);
+    assert.equal(f.sentPushes[0].notification.body, "Casey Client purchased a $30/month membership.");
+    assert.equal(f.sentPushes[0].data.route, "/admin?tab=clients&client=client");
+    // Same purchase reported again by the first invoice and by a webhook
+    // retry of the checkout event: still one alert, one push.
+    await f.webhook({ id: "evt_first_invoice", type: "invoice.paid", data: { object: { id: "in_first", billing_reason: "subscription_create", amount_paid: 3000, currency: "usd", parent: { subscription_details: { subscription: "sub_client" } } } } });
+    await f.webhook(checkout);
+    assert.equal(f.sentPushes.length, 1);
+    assert.equal([...f.records.keys()].filter((path) => path.startsWith("studioAlerts/")).length, 1);
+});
+
+test("unpaid checkout and free studio gifts do not alert as purchases", async () => {
+    const f = fixture();
+    await f.webhook(f.event("checkout.session.completed", "membership", {
+        amount_total: 3000, subscription: "sub_unpaid", payment_status: "unpaid",
+        metadata: { firebaseUid: "client", checkoutType: "membership" },
+    }));
+    f.records.set("users/admin", { role: "admin" });
+    await f.handlers.adminGiftMembership(f.call("admin", { uid: "client" }));
+    assert.equal(f.records.get("memberships/client").source, "studio_gift");
+    assert.equal([...f.records.keys()].filter((path) => path.startsWith("studioAlerts/")).length, 0);
+    assert.equal(f.sentPushes.length, 0);
+});
+
+test("membership renewal invoice alerts once, worded as a renewal", async () => {
+    const f = fixture();
+    const renewal = { id: "evt_renewal", type: "invoice.paid", data: { object: { id: "in_renewal", billing_reason: "subscription_cycle", amount_paid: 3000, currency: "usd", parent: { subscription_details: { subscription: "sub_client" } } } } };
+    await f.webhook(renewal);
+    await f.webhook(renewal);
+    const alert = f.records.get("studioAlerts/membership_in_renewal");
+    assert.equal(alert.type, "membership_renewed");
+    assert.equal(alert.title, "Membership renewed");
+    assert.equal(f.sentPushes.length, 1);
+    assert.equal(f.sentPushes[0].notification.body, "Casey Client's $30/month membership renewed.");
+    assert.equal(f.sentPushes[0].data.route, "/admin?tab=clients&client=client");
+});
+
+test("paid merch order alerts once with items and total, routed to commerce", async () => {
+    const f = fixture();
+    const checkout = f.event("checkout.session.completed", "merch", { amount_total: 5000 });
+    await f.webhook(checkout);
+    await f.webhook(checkout);
+    const alert = f.records.get("studioAlerts/order_order");
+    assert.equal(alert.type, "merch_order_paid");
+    assert.equal(alert.preview, "2x Shirt — $50.00 total");
+    assert.equal(f.sentPushes.length, 1);
+    assert.equal(f.sentPushes[0].notification.body, "Casey Client ordered 2x Shirt ($50.00).");
+    assert.equal(f.sentPushes[0].data.route, "/admin?tab=commerce");
 });

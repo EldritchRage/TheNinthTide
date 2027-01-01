@@ -4,9 +4,11 @@ const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { getStorage } = require("firebase-admin/storage");
 const { getAuth } = require("firebase-admin/auth");
+const { getMessaging } = require("firebase-admin/messaging");
 const { createHash } = require("node:crypto");
 const Stripe = require("stripe");
 const { refundUpdates, refundPatch } = require("./refunds");
+const { createMembershipNotifier, createOrderNotifier } = require("./purchase-alert-service");
 
 initializeApp();
 Object.assign(exports, require("./account-alerts"));
@@ -677,9 +679,43 @@ exports.stripeWebhook = onRequest({ region: REGION, secrets: [stripeSecretKey, s
     }
 
     const eventRef = db.doc(`stripeEvents/${event.id}`);
-    if ((await eventRef.get()).exists) return response.json({ received: true, duplicate: true });
-
     const object = event.data.object;
+    // Paid memberships and merch orders alert the studio. Membership: one
+    // alert per paid invoice — the initial purchase (paid Checkout session
+    // and/or first invoice, billing_reason subscription_create, converging
+    // on the invoice ID) and each renewal invoice (subscription_cycle).
+    // Unpaid/abandoned checkout, refunds, cancellations, and free studio
+    // gifts (adminGiftMembership, no Stripe payment) never alert. Merch:
+    // one alert per paid order (a $0 promo order still needs fulfilling).
+    const purchaseAlerts = [];
+    if (["checkout.session.completed", "checkout.session.async_payment_succeeded"].includes(event.type)) {
+        const uid = object.metadata?.firebaseUid;
+        if (uid && !uid.includes("/") &&
+            ["membership", "membership_gift"].includes(object.metadata?.checkoutType) &&
+            object.payment_status === "paid" && object.amount_total > 0) {
+            const subscriptionId = typeof object.subscription === "string" ? object.subscription : object.subscription?.id;
+            const invoiceId = typeof object.invoice === "string" ? object.invoice : object.invoice?.id;
+            // Without the invoice ID this would not converge with the
+            // invoice.paid alert; that event covers the purchase instead.
+            if (subscriptionId && invoiceId) {
+                purchaseAlerts.push({
+                    kind: "membership", uid, subscriptionId, invoiceId, amountCents: object.amount_total,
+                    currency: object.currency, checkoutType: object.metadata.checkoutType,
+                    membershipKind: "initial", fallbackName: object.customer_details?.name,
+                });
+            }
+        }
+        if (uid && !uid.includes("/") && object.metadata?.checkoutType === "merch" &&
+            ["paid", "no_payment_required"].includes(object.payment_status)) {
+            const orderId = object.metadata?.orderId;
+            if (orderId && !orderId.includes("/")) {
+                purchaseAlerts.push({
+                    kind: "order", uid, orderId, amountCents: object.amount_total,
+                    currency: object.currency, fallbackName: object.customer_details?.name,
+                });
+            }
+        }
+    }
     let update = null;
     const refunds = ["charge.refunded", "refund.created", "refund.updated", "refund.failed"].includes(event.type)
         ? await refundUpdates(stripe, db, event) : [];
@@ -741,6 +777,18 @@ exports.stripeWebhook = onRequest({ region: REGION, secrets: [stripeSecretKey, s
                     updatedAt: FieldValue.serverTimestamp(),
                 },
             };
+            if (event.type === "invoice.paid" &&
+                ["subscription_create", "subscription_cycle"].includes(object.billing_reason) &&
+                object.amount_paid > 0 &&
+                [undefined, "membership", "membership_gift"].includes(subscription.metadata?.checkoutType)) {
+                purchaseAlerts.push({
+                    kind: "membership", uid, subscriptionId: subscription.id, invoiceId: object.id,
+                    amountCents: object.amount_paid, currency: object.currency,
+                    checkoutType: subscription.metadata?.checkoutType || "membership",
+                    membershipKind: object.billing_reason === "subscription_cycle" ? "renewal" : "initial",
+                    fallbackName: object.customer_name,
+                });
+            }
         }
     }
 
@@ -767,5 +815,25 @@ exports.stripeWebhook = onRequest({ region: REGION, secrets: [stripeSecretKey, s
         transaction.create(eventRef, { type: event.type, processedAt: FieldValue.serverTimestamp() });
         return false;
     });
+    for (const purchase of purchaseAlerts) {
+        try {
+            const client = await db.doc(`users/${purchase.uid}`).get();
+            const displayName = client.data()?.displayName || purchase.fallbackName || "A client";
+            const deps = { db, messaging: getMessaging(), timestamp: () => FieldValue.serverTimestamp() };
+            // A duplicate delivery only finishes a pending push; it must not
+            // create an alert for a purchase processed earlier.
+            if (purchase.kind === "membership") {
+                await createMembershipNotifier(deps)({ ...purchase, kind: purchase.membershipKind, displayName, retryOnly: duplicate });
+            } else {
+                const order = await db.doc(`orders/${purchase.orderId}`).get();
+                await createOrderNotifier(deps)({ ...purchase, items: order.data()?.items, displayName, retryOnly: duplicate });
+            }
+        } catch (error) {
+            // The alert doc persists with pushStatus pending; a 500 makes
+            // Stripe retry the event, and the retry finishes the push.
+            console.error("Purchase alert failed", error);
+            return response.status(500).send("Purchase alert delivery needs retry");
+        }
+    }
     return response.json({ received: true, ...(duplicate ? { duplicate: true } : {}) });
 });
